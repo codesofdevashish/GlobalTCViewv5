@@ -62,7 +62,7 @@ For every storm the daily job also builds an indicative impact layer on a 0.1° 
 - **Exposure**: GHSL GHS-POP 2025 population (EU JRC); economic value = population × GDP per capita
   (PPP, World Bank), the population-weighted form of LitPop.
 - **Vulnerability**: country-level index from World Bank GDP per capita, under-5 mortality and
-  access to electricity (first version; a gridded index such as GRDI can replace it).
+  access to electricity.
 - **Rain**: GFS 0–6 h accumulations from each cycle, counted within 500 km of the storm centre;
   storm-total and largest 24-hour rain (IMD classes), with people under very heavy and extremely heavy rain.
 - **Risk index**: 100 × max(wind hazard, rain hazard) × exposure × vulnerability, in five classes. Wind, rain and risk
