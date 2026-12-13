@@ -378,7 +378,8 @@
   // one-click scenes
   const SCENES = { ar: "view=2d&flow=wind&layer=ivt&level=850&ar=1&lon=-145&lat=35&z=1.25", ridge: "view=2d&flow=wind&layer=speed&level=500&mid=1&lon=130&lat=20&z=1.25",
     monsoon: "view=2d&flow=wind&layer=vort&level=500&mid=1&lon=85&lat=20&z=1.5", itf: "view=2d&flow=currents&layer=sss&lon=120&lat=-5&z=3", aod: "view=2d&flow=wind&layer=none&aod=1&lon=60&lat=22&z=1.15",
-    heat: "view=2d&flow=wind&layer=tw&level=1000&heat=1&lon=78&lat=22&z=1.5" };
+    heat: "view=2d&flow=wind&layer=tw&level=1000&heat=1&lon=78&lat=22&z=1.5",
+    waves: "view=2d&flow=wind&layer=mjo&level=850&lon=110&lat=0&z=1.1" };
   $$("[data-scene]").forEach((b) => b.addEventListener("click", () => { location.hash = `#map?${SCENES[b.dataset.scene]}`; }));
   // phones: the layers panel opens from a button
   $("#ly-toggle").addEventListener("click", () => { const p = $("#layers-panel"), open = !p.classList.contains("open"); p.classList.toggle("open", open); $("#ly-toggle").setAttribute("aria-expanded", String(open)); });
@@ -410,6 +411,8 @@
       if (!(wx.data().lev[850] || {}).w) box.append(el("p", { class: "note", text: t("lg.vertnone") }));
     }
     if (wx.get("heat")) box.append(el("p", { class: "note", text: t("lg.heat") }));
+    if (["mjo", "kel", "er", "mrg"].includes(s)) { box.append(el("p", { class: "note", text: t(`lg.${s}n`) }), el("p", { class: "note", text: t("lg.wavesrc") }));
+      const S_ = wx.data().surf || {}; if (!S_[s] || !S_[s].some((v) => isFinite(v))) box.append(el("p", { class: "note warn", text: t("lg.nowaves") })); }
     if (["sss", "curspd"].includes(s) || fl === "currents") { const S_ = wx.data().surf || {}; const a = S_.sss || S_.cu;
       if (!a || !a.some((v) => isFinite(v))) box.append(el("p", { class: "note warn", text: t("lg.noocean") })); }
     if (wx.get("ar")) box.append(el("p", { class: "note", text: t("lg.ar") }));
@@ -431,6 +434,10 @@
     const s2 = []; if (r.mslp) s2.push(t("rd.mslp", { v: r.mslp })); if (isFinite(r.pwat)) s2.push(t("rd.pwat", { v: r.pwat }));
     if (r.sst != null && isFinite(r.sst)) s2.push(t("rd.sst", { v: r.sst.toFixed(1) }) + (r.sst >= 26.5 ? t("rd.warm") : ""));
     if (isFinite(r.tmp)) a.push(t("rd.tmp", { v: r.tmp.toFixed(1) })); if (isFinite(r.vort)) a.push(t("rd.vort", { v: r.vort.toFixed(1) }));
+    if (r.waves && Object.values(r.waves).some((v) => isFinite(v))) {
+      const fm = (v) => (isFinite(v) ? (v > 0 ? "+" : "") + Math.round(v) : "–");
+      s2.push(t("rd.waves", { m: fm(r.waves.mjo), k: fm(r.waves.kel), e: fm(r.waves.er), g: fm(r.waves.mrg) }));
+    }
     if (isFinite(r.tw)) s2.push(t("rd.tw", { v: r.tw.toFixed(1) }) + (r.tw >= 31 ? t("rd.tw31") : r.tw >= 28 ? t("rd.tw28") : ""));
     if (isFinite(r.hi)) s2.push(t("rd.hi", { v: Math.round(r.hi) }));
     const res3 = isFinite(r.w_ms) ? el("p", { class: "res3d", text: t("rd.res3d", { r: r.res_kmh.toFixed(1), w: (r.w_ms >= 0 ? "+" : "") + (r.w_ms * 100).toFixed(1),
@@ -582,8 +589,8 @@
       if (G.length) { $("#ab-guides").hidden = false;
         for (const g of G) $("#ab-guide-list").append(el("li", {}, [g.link ? el("a", { href: g.link, target: "_blank", rel: "noopener", text: g.name }) : el("b", { text: g.name }), g.affiliation ? el("span", { text: g.affiliation }) : null])); } }
     const copy = async (btn, text) => { const old = btn.textContent; try { await navigator.clipboard.writeText(text); btn.textContent = "Copied"; } catch (e) { btn.textContent = "Copy failed"; } setTimeout(() => { btn.textContent = old; }, 1600); };
-    const plain = "Singh, D. P., Rathinasamy, M., & Upadhyaya, S. (2026). GlobalTCView: daily 3D views, forecasts and impact estimates for every tropical cyclone on Earth (Version v1.0.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24157025";
-    const bib = "@software{singh_globaltcview_2026,\n  author    = {Singh, Devashish Prakash and Rathinasamy, Maheswaran and Upadhyaya, Shruti},\n  title     = {GlobalTCView: daily 3D views, forecasts and impact estimates for every tropical cyclone on Earth},\n  year      = {2026},\n  version   = {v1.0.0},\n  publisher = {Zenodo},\n  doi       = {10.5281/zenodo.24157025},\n  url       = {https://doi.org/10.5281/zenodo.24157025}\n}";
+    const plain = "Singh, D. P., Rathinasamy, M., & Upadhyaya, S. (2026). GlobalTCView: daily 3D views, forecasts and impact estimates for every tropical cyclone on Earth (Version v1.2.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24549536";
+    const bib = "@software{singh_globaltcview_2026,\n  author    = {Singh, Devashish Prakash and Rathinasamy, Maheswaran and Upadhyaya, Shruti},\n  title     = {GlobalTCView: daily 3D views, forecasts and impact estimates for every tropical cyclone on Earth},\n  year      = {2026},\n  version   = {v1.2.0},\n  publisher = {Zenodo},\n  doi       = {10.5281/zenodo.24549536},\n  url       = {https://doi.org/10.5281/zenodo.24549536}\n}";
     if ($("#ab-copy")) { $("#ab-copy").addEventListener("click", (e) => copy(e.currentTarget, plain)); $("#ab-bib").addEventListener("click", (e) => copy(e.currentTarget, bib)); }
   })();
   function openStorm(key) { show("analysis"); const go = () => { if (window.TCDash && window.TCDash.open(key)) return; setTimeout(go, 200); }; go(); }

@@ -180,7 +180,7 @@
 
   <section class="ab-block" aria-labelledby="ab-data"><h2 id="ab-data" data-i18n="abp.data">Data</h2>
     <dl class="ab-data">
-      <div><dt data-i18n="abp.d1">Weather</dt><dd>NOAA NCEP GFS 0.25° and 1° analyses and forecasts; GEFS ensemble tracks; ECMWF IFS open data (CC BY 4.0)</dd></div>
+      <div><dt data-i18n="abp.d1">Weather</dt><dd>NOAA NCEP GFS 0.25° and 1° analyses and forecasts; GEFS ensemble tracks; ECMWF IFS open data (CC BY 4.0); NOAA daily OLR (equatorial waves)</dd></div>
       <div><dt data-i18n="abp.d2">Storms</dt><dd>NCEP TCVitals (NHC, CPHC, JTWC, IMD and other centres); IBTrACS v04r01 (NOAA NCEI)</dd></div>
       <div><dt data-i18n="abp.d3">Ocean</dt><dd>NOAA GFS-Wave (WaveWatch III) waves; NOAA RTOFS currents and salinity via CoastWatch ERDDAP</dd></div>
       <div><dt data-i18n="abp.d4">Exposure</dt><dd>GHSL GHS-POP 2025 (EU JRC); World Bank indicators; NOAA ETOPO1 elevation and depth</dd></div>
@@ -212,7 +212,8 @@
       <div class="ab-guides" id="ab-guides" hidden><h3 data-i18n="abp.guided">Guided by</h3><ul id="ab-guide-list"></ul></div></div>
     <div class="ab-cite"><h2 data-i18n="abp.cite">Cite and reuse</h2>
       <p data-i18n="abp.citep">Open source under the MIT licence; the data keep their providers' licences. Please cite:</p>
-      <p class="cite" id="ab-cite-text">Singh, D. P., Rathinasamy, M., &amp; Upadhyaya, S. (2026). <i>GlobalTCView: daily 3D views, forecasts and impact estimates for every tropical cyclone on Earth</i> (Version v1.0.0) [Computer software]. Zenodo. <a href="https://doi.org/10.5281/zenodo.24157025" target="_blank" rel="noopener">https://doi.org/10.5281/zenodo.24157025</a></p>
+      <p class="cite" id="ab-cite-text">Singh, D. P., Rathinasamy, M., &amp; Upadhyaya, S. (2026). <i>GlobalTCView: daily 3D views, forecasts and impact estimates for every tropical cyclone on Earth</i> (Version v1.2.0) [Computer software]. Zenodo. <a href="https://doi.org/10.5281/zenodo.24549536" target="_blank" rel="noopener">https://doi.org/10.5281/zenodo.24549536</a></p>
+      <p class="cite-ver">To cite all versions, use <a href="https://doi.org/10.5281/zenodo.24157024" target="_blank" rel="noopener">10.5281/zenodo.24157024</a>, which always points to the latest release.</p>
       <p class="ab-btns"><button type="button" class="btn" id="ab-copy" data-i18n="abp.copy">Copy citation</button> <button type="button" class="btn ghost" id="ab-bib" data-i18n="abp.bib">Copy BibTeX</button>
         <a href="https://doi.org/10.5281/zenodo.24157024" target="_blank" rel="noopener" class="ab-badge"><img src="https://zenodo.org/badge/1449072755.svg" alt="DOI 10.5281/zenodo.24157024" height="20"></a></p></div>
   </section>
@@ -249,7 +250,8 @@
       <button type="button" class="chip-l" data-scene="monsoon" data-i18n="sc.monsoon">Mid-level lows</button>
       <button type="button" class="chip-l" data-scene="itf" data-i18n="sc.itf">Indonesian Throughflow</button>
       <button type="button" class="chip-l" data-scene="aod" data-i18n="sc.aod">Smoke and dust</button>
-      <button type="button" class="chip-l" data-scene="heat" data-i18n="sc.heat">Humid heat</button></div>
+      <button type="button" class="chip-l" data-scene="heat" data-i18n="sc.heat">Humid heat</button>
+      <button type="button" class="chip-l" data-scene="waves" data-i18n="sc.waves">Tropical waves</button></div>
     </details>
     <details class="lgrp" open><summary data-i18n="gp.lines">Moving lines</summary>
       <label class="tgl"><input type="checkbox" id="ly-wind" checked> <span data-i18n="ly.wind">Wind flow</span></label>
@@ -275,6 +277,11 @@
       <label class="opt"><input type="radio" name="scalar" value="sss"> <span data-i18n="ly.sss">Sea surface salinity</span></label>
       <label class="opt"><input type="radio" name="scalar" value="hs"> <span data-i18n="ly.hs">Sea wave height</span></label>
       <label class="opt"><input type="radio" name="scalar" value="curspd"> <span data-i18n="ly.curspd">Ocean current speed</span></label>
+      <p class="lsub" data-i18n="gp.waves">Tropical waves · OLR anomaly</p>
+      <label class="opt"><input type="radio" name="scalar" value="mjo"> <span data-i18n="ly.mjo">Madden–Julian Oscillation (MJO)</span></label>
+      <label class="opt"><input type="radio" name="scalar" value="kel"> <span data-i18n="ly.kel">Kelvin waves</span></label>
+      <label class="opt"><input type="radio" name="scalar" value="er"> <span data-i18n="ly.er">Equatorial Rossby waves</span></label>
+      <label class="opt"><input type="radio" name="scalar" value="mrg"> <span data-i18n="ly.mrg">Mixed Rossby–gravity waves</span></label>
       <p class="lsub" data-i18n="gp.haz">Heat and hazards</p>
       <label class="opt"><input type="radio" name="scalar" value="tw"> <span data-i18n="ly.tw">Humid heat stress (wet-bulb temperature)</span></label>
       <label class="opt"><input type="radio" name="scalar" value="none"> <span data-i18n="ly.none">Nothing</span></label>

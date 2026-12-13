@@ -35,7 +35,7 @@
       const c = ovCanvas.getContext("2d"), img = c.createImageData(720, 360), d = img.data, R = src.rampFor ? src.rampFor(st.scalar) : RAMPS[st.scalar];
       const a = src.scalarFor ? src.scalarFor(st.scalar) : scalarArray(), rainy = st.scalar === "rain";
       if (a && R) for (let y = 0; y < 360; y++) for (let x = 0; x < 720; x++) {
-        const lon = -180 + (x + 0.5) / 2, lat = 90 - (y + 0.5) / 2, v = src.sample(a, lon, lat); if (!isFinite(v) || (rainy && v < 0.5)) continue;
+        const lon = -180 + (x + 0.5) / 2, lat = 90 - (y + 0.5) / 2, v = src.sample(a, lon, lat); if (!isFinite(v) || (rainy && v < 0.5) || (R.min != null && v < R.min) || (R.absmin && Math.abs(v) < R.absmin)) continue;
         const t = Math.max(0, Math.min(255, Math.round((R.f(v) - R.lo) / (R.hi - R.lo) * 255))), col = R.lut[t], o = (y * 720 + x) * 4;
         d[o] = col[0]; d[o + 1] = col[1]; d[o + 2] = col[2]; d[o + 3] = 170;
       }

@@ -17,6 +17,10 @@
     hs:    { unit: "m", lo: 0, hi: 12, f: (x) => x, stops: ["#0b2545", "#13497a", "#1f7bb6", "#35b0c9", "#8fe0d6", "#f2f0a8", "#f2a65a", "#c8372d", "#5e0f2a"] },
     curspd:{ unit: "m/s", lo: 0, hi: 2, f: (x) => x, stops: ["#0a1f2e", "#0f4c5c", "#16807f", "#4fbf9f", "#bde68f", "#fff3a0", "#ffffff"] },
     tw:    { unit: "°C", lo: 8, hi: 35, f: (x) => x, stops: ["#2c4a7a", "#3f7fb0", "#7ec2c0", "#e9e3a6", "#f6b04a", "#e8632b", "#c4202f", "#6e0f3a"] },
+    mjo:   { unit: "W/m²", lo: -30, hi: 30, absmin: 4, f: (x) => x, stops: ["#0b3c78", "#1f74b4", "#4fb3a4", "#a8dca0", "#f2efe4", "#e9c48c", "#d1873a", "#9a4a17", "#5a2508"] },
+    kel:   { unit: "W/m²", lo: -30, hi: 30, absmin: 4, f: (x) => x, stops: ["#0b3c78", "#1f74b4", "#4fb3a4", "#a8dca0", "#f2efe4", "#e9c48c", "#d1873a", "#9a4a17", "#5a2508"] },
+    er:    { unit: "W/m²", lo: -24, hi: 24, absmin: 3, f: (x) => x, stops: ["#0b3c78", "#1f74b4", "#4fb3a4", "#a8dca0", "#f2efe4", "#e9c48c", "#d1873a", "#9a4a17", "#5a2508"] },
+    mrg:   { unit: "W/m²", lo: -16, hi: 16, absmin: 2, f: (x) => x, stops: ["#0b3c78", "#1f74b4", "#4fb3a4", "#a8dca0", "#f2efe4", "#e9c48c", "#d1873a", "#9a4a17", "#5a2508"] },
     up:    { unit: "Pa/s", lo: -1, hi: 1, f: (x) => x, stops: ["#2f5fc4", "#79a6e6", "#dfe8f0", "#f6b26b", "#e2552e", "#a3182b"] },
     ivt:   { unit: "kg m⁻¹ s⁻¹", lo: 0, hi: 1000, min: 100, f: (x) => x, stops: ["#cfe8f7", "#8fc6e8", "#f6e58b", "#f6b043", "#e8632b", "#b8233a", "#6d1a6e"] },
     sss:   { unit: "PSU", lo: 30, hi: 38, f: (x) => x, stops: ["#3b1f5f", "#2a4f9b", "#2f86c4", "#2fb3b0", "#9be3c8", "#f6e7a8", "#f2a65a", "#c8372d"] },
@@ -235,6 +239,7 @@
       if (name === "tw") return wetBulb();
       if (name === "up") { const l = L(); if (!l.w) return null; if (!l._up) { l._up = new Float32Array(l.w.length); for (let i = 0; i < l.w.length; i++) l._up[i] = -l.w[i]; } return l._up; }
       if (name === "sss") return (st.surf || {}).sss;
+      if (["mjo", "kel", "er", "mrg"].includes(name)) return (st.surf || {})[name];      // filtered OLR anomalies (W/m2)
       const l = L(), S = st.surf || {};
       if (name === "hs") return S.hs;
       if (name === "curspd") { if (!S.cu) return null; if (!S.cspd) { S.cspd = new Float32Array(NX * NY); for (let i = 0; i < NX * NY; i++) S.cspd[i] = Math.hypot(S.cu[i], S.cv[i]); } return S.cspd; }
@@ -249,7 +254,7 @@
       return R;
     }
     function scalarArray() {
-      if (["tmp", "vort", "cape", "rain", "shear", "hs", "curspd", "ivt", "sss", "up", "tw"].includes(st.scalar)) return scalarFor(st.scalar);
+      if (["tmp", "vort", "cape", "rain", "shear", "hs", "curspd", "ivt", "sss", "up", "tw", "mjo", "kel", "er", "mrg"].includes(st.scalar)) return scalarFor(st.scalar);
       if (st.scalar === "pwat") return st.surf && st.surf.pwat;
       if (st.scalar === "sst") return st.surf && st.surf.sst;
       if (st.scalar === "rh") return L().rh;
@@ -286,7 +291,7 @@
         const px = x * step + step / 2, py = y * step + step / 2;
         if ((px - cx) ** 2 + (py - cy) ** 2 > R * R) continue;
         const ll = proj.invert([px, py]); if (!ll) continue;
-        const v = sample(a, ll[0], ll[1]); if (!isFinite(v) || (rainy && v < 0.5) || (ramp.min != null && v < ramp.min)) continue;
+        const v = sample(a, ll[0], ll[1]); if (!isFinite(v) || (rainy && v < 0.5) || (ramp.min != null && v < ramp.min) || (ramp.absmin && Math.abs(v) < ramp.absmin)) continue;
         const t = Math.max(0, Math.min(255, Math.round((ramp.f(v) - ramp.lo) / (ramp.hi - ramp.lo) * 255))), c = ramp.lut[t], o = (y * w + x) * 4;
         D[o] = c[0]; D[o + 1] = c[1]; D[o + 2] = c[2]; D[o + 3] = 205;
       }
@@ -597,6 +602,7 @@
         sst: st.surf ? sample(st.surf.sst, lon, lat) : null, tmp: sample(l.tmp, lon, lat), cape: st.surf ? sample(st.surf.cape, lon, lat) : NaN,
         rain: st.surf ? sample(st.surf.rain6, lon, lat) : NaN, vort: l.u ? sample(vorticity(l), lon, lat) : NaN,
         up: l.w ? -sample(l.w, lon, lat) : NaN,
+        waves: Object.fromEntries(["mjo", "kel", "er", "mrg"].map((k) => [k, st.surf && st.surf[k] ? sample(st.surf[k], lon, lat) : NaN])),
         ...(() => {                                          // the full 3D wind: w (m/s) from omega, w = -omega R T / (p g)
           const om = l.w ? sample(l.w, lon, lat) : NaN, Tc = l.tmp ? sample(l.tmp, lon, lat) : NaN, uu = sample(l.u, lon, lat), vv = sample(l.v, lon, lat);
           if (!isFinite(om) || !isFinite(uu)) return {};
