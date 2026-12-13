@@ -41,6 +41,13 @@ jobs:
           gh run download "$RUN" -n site-build -D public
           echo "using the site from run $RUN"
 
+      - name: Cache daily OLR for the equatorial-wave filters
+        uses: actions/cache@v5
+        with:
+          path: .cache/olr
+          key: olr-days-${{ github.run_id }}
+          restore-keys: olr-days-
+
       - name: Newest GFS fields and town forecasts
         run: |
           python - <<'PY'
