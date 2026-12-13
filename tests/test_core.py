@@ -55,3 +55,17 @@ def test_weather_file_quantisation_round_trip():
 def test_static_land_mask():
     m = W.STATIC_LAND
     assert m.shape == (181, 360) and m[90 - 22, 88] and not m[90 - 15, 88] and not m[90, 200]
+
+
+def test_equatorial_wave_filters():
+    """Each Wheeler-Kiladis filter recovers its own synthetic wave and rejects the others."""
+    import numpy as np, eqwaves as E
+    nt = 600; t = np.arange(nt)[:, None, None]; x = np.deg2rad(E.LON)[None, None, :]; y = E.LAT[None, :, None]
+    env = np.exp(-(y / 12) ** 2)
+    comp = {"kel": 15 * env * np.cos(4 * x - 2 * np.pi * t / 8), "mjo": 20 * env * np.cos(2 * x - 2 * np.pi * t / 45),
+            "er": 12 * env * np.cos(-5 * x - 2 * np.pi * t / 20), "mrg": 8 * (y / 10) * env * np.cos(-4 * x - 2 * np.pi * t / 4.5)}
+    F = E.wk_filter(sum(comp.values()))
+    for n in E.NAMES:
+        assert np.corrcoef(F[n][100:500].ravel(), comp[n][100:500].ravel())[0, 1] > 0.95
+        for m in E.NAMES:
+            if m != n: assert abs(np.corrcoef(F[n][100:500].ravel(), comp[m][100:500].ravel())[0, 1]) < 0.05
