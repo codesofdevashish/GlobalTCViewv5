@@ -17,12 +17,12 @@ import requests
 LEVELS = [1000, 850, 700, 500, 300, 200]
 SOURCES = ["https://nomads.ncep.noaa.gov/pub/data/nccf/com/gfs/prod", "https://noaa-gfs-bdp-pds.s3.amazonaws.com"]
 NY, NX = 181, 360
-SFC = ["mslp", "pwat", "sst", "u10", "v10", "cape", "rain6", "hs", "wu", "wv", "cu", "cv", "sss", "t2", "rh2"]
+SFC = ["mslp", "pwat", "sst", "u10", "v10", "cape", "rain6", "hs", "wu", "wv", "cu", "cv", "sss", "t2", "rh2", "mjo", "kel", "er", "mrg"]
 LEV = ["u", "v", "hgt", "rh", "tmp", "w"]                                  # w: vertical motion omega (Pa/s, negative = rising)
 HGT_R = {1000: (-500, 500), 850: (900, 1700), 700: (2300, 3300), 500: (4600, 6000), 300: (8000, 9900), 200: (10400, 12700)}
 TMP_R = {1000: (-50, 45), 850: (-50, 35), 700: (-50, 25), 500: (-60, 5), 300: (-75, -15), 200: (-80, -30)}
 RANGES = dict(mslp=(940, 1060), pwat=(0, 80), sst=(-2, 34), u10=(-40, 40), v10=(-40, 40), cape=(0, 5000), rain6=(0, 100), u=(-100, 100), v=(-100, 100), rh=(0, 100),
-              w=(-3, 3), t2=(-50, 55), rh2=(0, 100), hs=(0, 15), wu=(-1, 1), wv=(-1, 1), cu=(-2.5, 2.5), cv=(-2.5, 2.5), sss=(28, 40))
+              w=(-3, 3), mjo=(-60, 60), kel=(-60, 60), er=(-60, 60), mrg=(-60, 60), t2=(-50, 55), rh2=(0, 100), hs=(0, 15), wu=(-1, 1), wv=(-1, 1), cu=(-2.5, 2.5), cv=(-2.5, 2.5), sss=(28, 40))
 RTOFS = "https://coastwatch.pfeg.noaa.gov/erddap/griddap/ncepRtofsG2DFore3hrlyProg.csv"
 _LM = os.path.join(os.path.dirname(__file__), "landmask-1deg.bin")         # 181 x 360, 1 = land (Natural Earth 1:50m, cell centres)
 STATIC_LAND = (np.fromfile(_LM, np.uint8).reshape(NY, NX) > 0) if os.path.exists(_LM) else np.zeros((NY, NX), bool)
@@ -241,6 +241,8 @@ def write_time(fields, i, out):
     w = fields.get("_waves"); c = fields.get("_currents")
     sfc.update(hs=w[0] if w else miss, wu=w[1] if w else miss, wv=w[2] if w else miss, cu=c[0] if c else miss, cv=c[1] if c else miss,
                sss=c[2] if c and len(c) > 2 else miss)
+    e = fields.get("_eqwaves") or {}                                            # filtered OLR anomalies (W m-2), 25S-25N
+    sfc.update({k: e.get(k, miss) for k in ("mjo", "kel", "er", "mrg")})
     blob = b"".join(_q(sfc[k], *RANGES[k], mask=(land | (sfc["sst"] < -2.5)) if k == "sst" else None) for k in SFC)
     open(os.path.join(out, f"t{i}_sfc.bin"), "wb").write(blob)
     for p in LEVELS:
@@ -283,6 +285,11 @@ def build(public, latest=None, sess=None):
         print("::error::weather fields: the analysis could not be downloaded"); return None
     CUR = currents_netcdf(sess) or currents_nomads(sess) or currents(sess)  # official netCDF files first, then OPeNDAP, then ERDDAP
     if not CUR: print("::warning::ocean currents and salinity: no source answered")
+    try:
+        import eqwaves as EQ
+        EQW = EQ.compute(cyc0, sess)                                            # MJO, Kelvin, equatorial Rossby and MRG waves (filtered OLR)
+    except Exception as e:
+        EQW = None; print(f"::warning::equatorial waves skipped ({type(e).__name__}: {e})")
     plan = [(-h, cyc0 - pd.Timedelta(hours=h), 0) for h in (48, 36, 24, 12)] + [(0, cyc0, 0)] + [(fh, cyc0, fh) for fh in range(12, 121, 12)]
     for i, (off, cyc, fh) in enumerate(plan):
         try:                                                                    # one failing step must not lose the others
@@ -295,6 +302,7 @@ def build(public, latest=None, sess=None):
             if CUR:                                                             # the nearest daily current field, within 12 h
                 tn = min(CUR, key=lambda x: abs(x - valid))
                 if abs(tn - valid) <= pd.Timedelta(hours=12): f["_currents"] = CUR[tn]
+            if EQW: f["_eqwaves"] = EQW.at(valid)
             write_time(f, len(times), out)
             times.append(dict(time=(cyc + pd.Timedelta(hours=fh)).strftime("%Y-%m-%dT%H:%MZ"), offset_h=off, kind="analysis" if fh == 0 else "forecast"))
             print(f"  weather fields: {'analysis' if fh == 0 else 'forecast'} {off:+d} h ({len(f)} messages)")

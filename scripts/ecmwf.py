@@ -96,6 +96,11 @@ def build(public, sess=None):
                     fields[("RH", "2 m above ground")] = np.clip(100 * es(d2) / es(t2), 0, 100)
             for L in PL:
                 for ec, gf in (("u", "UGRD"), ("v", "VGRD"), ("gh", "HGT"), ("r", "RH"), ("t", "TMP"), ("w", "VVEL")): fields[(gf, f"{L} mb")] = g((ec, "pl", L))
+            try:
+                import eqwaves as EQ                                             # the same observed/GFS wave fields as the GFS view
+                if EQ.LAST: fields["_eqwaves"] = EQ.LAST.at(run + pd.Timedelta(hours=step))
+            except Exception:
+                pass
             W.write_time({k: v for k, v in fields.items() if v is not None}, len(times), out)
             times.append(dict(time=(run + pd.Timedelta(hours=step)).strftime("%Y-%m-%dT%H:%MZ"), offset_h=step, kind="analysis" if step == 0 else "forecast"))
             print(f"  ECMWF: +{step} h ({len(f)} fields)")
