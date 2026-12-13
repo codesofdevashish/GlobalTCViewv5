@@ -15,7 +15,8 @@ import pandas as pd
 import requests
 
 LEVELS = [1000, 850, 700, 500, 300, 200]
-SOURCES = ["https://nomads.ncep.noaa.gov/pub/data/nccf/com/gfs/prod", "https://noaa-gfs-bdp-pds.s3.amazonaws.com"]
+SOURCES = ["https://noaa-gfs-bdp-pds.s3.amazonaws.com", "https://nomads.ncep.noaa.gov/pub/data/nccf/com/gfs/prod"]   # NOAA's AWS mirror first: no throttling
+_BLOCKED = set()                                     # servers that redirected or throttled us: skipped for the rest of the run
 NY, NX = 181, 360
 SFC = ["mslp", "pwat", "sst", "u10", "v10", "cape", "rain6", "hs", "wu", "wv", "cu", "cv", "sss", "t2", "rh2", "mjo", "kel", "er", "mrg"]
 LEV = ["u", "v", "hgt", "rh", "tmp", "w"]                                  # w: vertical motion omega (Pa/s, negative = rising)
@@ -195,32 +196,49 @@ def _decode(msg):
         eccodes.codes_release(h)
 
 
+def _host(url):
+    return url.split("/")[2]
+
+
+def _get(sess, url, **kw):
+    """GET without following redirects. Returns the response, or None (and blocks the host) when it redirects or throttles."""
+    for attempt in range(2):
+        try:
+            r = sess.get(url, timeout=kw.pop("timeout", 120) if attempt == 0 else 120, allow_redirects=False, **kw)
+        except Exception as e:
+            print(f"  weather fields: {_host(url)}: {type(e).__name__} {e}"); import time; time.sleep(3); continue
+        if r.status_code in (301, 302, 303, 307, 308, 403, 429):
+            if _host(url) not in _BLOCKED: print(f"  weather fields: {_host(url)} answered HTTP {r.status_code}: using the other server for the rest of this run")
+            _BLOCKED.add(_host(url)); return None
+        if r.status_code >= 500: import time; time.sleep(3); continue
+        return r
+    return None
+
+
 def fetch_messages(cycle, fh, want, sess, product="atmos/gfs.t{h}z.pgrb2.1p00.f{f:03d}"):
-    """{(var, level, kind): array} for one file. want: list of (var, level, kinds) with kinds a set of idx descriptions."""
+    """{(var, level): array} for one file. want: list of (var, level, kinds) with kinds a set of idx descriptions.
+    Messages a server cannot give are fetched from the next one, so a step is never left incomplete."""
     d, h = f"{cycle:%Y%m%d}", f"{cycle:%H}"
     rel = product.format(h=h, f=fh)
+    out, keys = {}, {(v, l) for v, l, _ in want}
     for base in SOURCES:
-      url = f"{base}/gfs.{d}/{h}/{rel}"
-      for attempt in range(2):                                              # each server is tried twice before moving on
-        try:
-            r = sess.get(url + ".idx", timeout=60)
-            if r.status_code == 404: break
-            if r.status_code != 200: raise IOError(f"HTTP {r.status_code}")
-            lines = [l.split(":") for l in r.text.strip().splitlines()]
-            out = {}
-            for i, l in enumerate(lines):
-                if len(l) < 6: continue
-                for var, lev, kinds in want:
-                    if l[3] == var and l[4] == lev and l[5] in kinds and (var, lev) not in out:
-                        end = int(lines[i + 1][1]) - 1 if i + 1 < len(lines) else ""
-                        g = sess.get(url, headers={"Range": f"bytes={l[1]}-{end}"}, timeout=120)
-                        if g.status_code in (200, 206): out[(var, lev)] = _decode(g.content)
-            if out: return out
-            break
-        except Exception as e:
-            print(f"  weather fields: {base.split('/')[2]} attempt {attempt + 1}: {type(e).__name__} {e}")
-            import time; time.sleep(5)
-    return {}
+        if _host(base) in _BLOCKED or keys <= set(out): continue
+        url = f"{base}/gfs.{d}/{h}/{rel}"
+        r = _get(sess, url + ".idx", timeout=60)
+        if r is None or r.status_code != 200: continue
+        lines = [l.split(":") for l in r.text.strip().splitlines()]
+        for i, l in enumerate(lines):
+            if len(l) < 6: continue
+            for var, lev, kinds in want:
+                if l[3] == var and l[4] == lev and l[5] in kinds and (var, lev) not in out:
+                    end = int(lines[i + 1][1]) - 1 if i + 1 < len(lines) else ""
+                    g = _get(sess, url, headers={"Range": f"bytes={l[1]}-{end}"})
+                    if g is None: break                                          # this server stopped answering: the next one fills the rest
+                    if g.status_code in (200, 206):
+                        try: out[(var, lev)] = _decode(g.content)
+                        except Exception as e: print(f"  weather fields: could not decode {var} {lev}: {e}")
+            if _host(base) in _BLOCKED: break
+    return out
 
 
 def _q(a, lo, hi, mask=None):
@@ -268,11 +286,9 @@ def build(public, latest=None, sess=None):
     times = []
     def has(cyc, fh):                                                        # is this file published yet? (byte index only)
         for base in SOURCES:
-            try:
-                r = sess.get(f"{base}/gfs.{cyc:%Y%m%d}/{cyc:%H}/atmos/gfs.t{cyc:%H}z.pgrb2.1p00.f{fh:03d}.idx", timeout=30)
-                if r.status_code == 200 and "PRMSL" in r.text: return True
-            except Exception:
-                pass
+            if _host(base) in _BLOCKED: continue
+            r = _get(sess, f"{base}/gfs.{cyc:%Y%m%d}/{cyc:%H}/atmos/gfs.t{cyc:%H}z.pgrb2.1p00.f{fh:03d}.idx", timeout=30)
+            if r is not None and r.status_code == 200 and "PRMSL" in r.text: return True
         return False
     cands = [now - pd.Timedelta(hours=6 * k) for k in range(5)]
     full = next((c for c in cands if has(c, 0) and has(c, 120)), None)        # newest run with all 5 forecast days

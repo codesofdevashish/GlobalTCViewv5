@@ -27,7 +27,8 @@ PSL = "https://psl.noaa.gov/thredds/dodsC/Datasets"
 OBS_SOURCES = [f"{PSL}/olr_cdr_day/olr.day.mean.v2.nc",
                f"{PSL}/cpc_blended_olr-2.5deg/olr.cbo-2.5deg.day.mean.nc",
                f"{PSL}/interp_OLR/olr.day.mean.nc"]
-LTM_SOURCES = [f"{PSL}/interp_OLR/olr.day.ltm.1991-2020.nc", f"{PSL}/interp_OLR/olr.day.ltm.nc"]
+LTM_SOURCES = [f"{PSL}/olr_cdr_day/olr.day.ltm.v2.1991-2020.nc",           # the v2 record's own 1991-2020 average first
+               f"{PSL}/interp_OLR/olr.day.ltm.1991-2020.nc", f"{PSL}/interp_OLR/olr.day.ltm.nc"]
 NAMES = ("mjo", "kel", "er", "mrg")
 LAST = None                                         # the latest result, reused by the ECMWF step in the same run
 
@@ -217,7 +218,11 @@ def compute(cycle, sess):
         elif d in fc: olr[i] = fc[d]; src[i] = 3
     if (src > 0).sum() < 400:
         print(f"::warning::equatorial waves: only {(src > 0).sum()} days of OLR, too few to filter"); return None
-    doy = np.array([min(d.dayofyear - (1 if d.is_leap_year and d.dayofyear > 59 else 0), clim.shape[0]) - 1 for d in dates])
+    if clim.shape[0] >= 366:                                                # climatology with 29 Feb at index 59
+        doy = np.array([d.dayofyear - 1 + (1 if (not d.is_leap_year and d.dayofyear > 59) else 0) for d in dates])
+    else:                                                                   # 365-day climatology: 29 Feb shares 28 Feb
+        doy = np.array([d.dayofyear - 1 - (1 if d.is_leap_year and d.dayofyear > 59 else 0) for d in dates])
+    doy = np.clip(doy, 0, clim.shape[0] - 1)
     anom = olr - clim[doy]
     for j in range(NYB):                                                    # fill short gaps in time, then zero anomaly
         for i in range(NXB):
