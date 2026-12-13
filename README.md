@@ -92,16 +92,13 @@ The site has light and dark themes (toggle in the top bar). Archived storms with
   the current position at this time of year, how strong they became, and the closest analogs.
 - **Season vs normal and climate state** (Season panel, storm list): named storms and ACE vs 1991-2020 to the same
   date; ENSO (NOAA CPC ONI), IOD (NOAA PSL DMI), MJO (Australian Bureau of Meteorology RMM) (`scripts/extras.py`).
-- **Infrared** on the globe: Himawari or GOES clean-IR band from NASA GIBS (no free layer covers the western Indian Ocean).
 - **RSS feed** (`feed.xml`), **CSV downloads** of every track and hourly diagnostics, and a **glossary**.
 
 ## Languages
 
 `site/i18n.js` holds the translations: static text is marked with `data-i18n` in `index.html`, and generated sentences
 (headlines, storm rows, the location check, map readouts) use templates, so each language keeps its own word order.
-English and Hindi are included. To add a language (for example Bengali, Odia, Tamil or Telugu), copy the `hi` block,
-translate every value, and add the language to `LANGS` (and its Google font to `FONTS` if it uses another script).
-Safety and warning text should be checked by a native speaker.
+English and Hindi are included.
 
 ## Town forecasts, storm surge, verification, RI guidance, time steps
 
