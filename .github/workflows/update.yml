@@ -2,7 +2,7 @@ name: Daily cyclone videos
 
 on:
   schedule:
-    - cron: "40 6,14,22 * * *"   # three times a day (06:40, 14:40, 22:40 UTC), after each GFS cycle is available
+    - cron: "20 7,13,19 * * *"   # three times a day (07:20, 13:20, 19:20 UTC), between the live-map refreshes
   workflow_dispatch:           # "Run workflow" button for a manual update
 
 permissions:
@@ -11,8 +11,8 @@ permissions:
   id-token: write
   actions: read
 
-concurrency:
-  group: pages
+concurrency:                     # never two runs of this workflow at once (each waits for the previous one)
+  group: ${{ github.workflow }}
   cancel-in-progress: false
 
 env:
@@ -112,6 +112,9 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-24.04
+    concurrency:                 # only publishing waits its turn; building never waits or gets cancelled
+      group: pages-deploy
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
