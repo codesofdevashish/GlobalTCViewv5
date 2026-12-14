@@ -9,7 +9,6 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<meta name="theme-color" content="#0b2a3c">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="GlobalTCView">
 <meta property="og:description" content="Every tropical cyclone on Earth, today: live winds, oceans, forecasts and impacts, with plain-language guidance and interactive explanations.">
@@ -28,7 +27,17 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.145.0/Build/Cesium/Widgets/widgets.css">
 <link rel="stylesheet" href="style.css?v=__BUILD__">
 <link rel="stylesheet" href="shell.css?v=__BUILD__">
-<script>try{var t=localStorage.getItem("tc-theme");document.documentElement.dataset.theme=t||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");}catch(e){}</script>
+<link rel="stylesheet" href="app.css?v=__BUILD__">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#8fd3ff">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="TCView">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<script>/* sky theme before first paint: dawn 05-08, day 08-17, dusk 17-20, night 20-05 (local time) */
+(function(){var p="auto";try{p=localStorage.getItem("tc-sky")||"auto";}catch(e){}
+var h=new Date().getHours(),t=p!=="auto"?p:(h>=5&&h<8?"dawn":h>=8&&h<17?"day":h>=17&&h<20?"dusk":"night");
+var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t==="night")?"dark":"light";})();</script>
 </head>
 <body data-view="today">
 <a class="skip" href="#main">Skip to content</a>
@@ -40,21 +49,38 @@
     <span id="brand-name">GlobalTCView</span>
   </a>
   <nav class="views" aria-label="Sections">
-    <a href="#today" data-view="today" data-i18n="nav.today">Today</a>
-    <a href="#map" data-view="map" data-i18n="nav.map">Live map</a>
-    <a href="#storms" data-view="analysis" data-i18n="nav.analysis">Storm analysis</a>
-    <a href="#learn" data-view="learn" data-i18n="nav.learn">Learn</a>
-    <a href="#about" data-view="about" data-i18n="nav.about">About</a>
+    <a href="#today" data-view="today"><svg class="nv-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v2M12 19v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M3 12h2M19 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/><circle cx="12" cy="12" r="4"/></svg><span data-i18n="nav.today">Today</span></a>
+    <a href="#map" data-view="map"><svg class="nv-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.8 3 2.8 15 0 18M12 3c-2.8 3-2.8 15 0 18"/></svg><span data-i18n="nav.map">Live map</span></a>
+    <a href="#storms" data-view="analysis"><svg class="nv-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a3 3 0 1 0 0-.01"/><path d="M12 5a7 7 0 0 1 7 7M12 19a7 7 0 0 1-7-7"/></svg><span data-i18n="nav.analysis">Storm analysis</span></a>
+    <a href="#learn" data-view="learn"><svg class="nv-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M7 9v5c0 1.5 2.2 3 5 3s5-1.5 5-3V9"/></svg><span data-i18n="nav.learn">Learn</span></a>
+    <a href="#about" data-view="about"><svg class="nv-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg><span data-i18n="nav.about">About</span></a>
   </nav>
   <div class="search" role="search">
     <input id="q" type="search" placeholder="Find a storm, basin or year" data-i18n-ph="search.ph" aria-label="Find a storm" autocomplete="off">
     <kbd>Ctrl K</kbd>
     <ul id="q-results" class="q-results" role="listbox" hidden></ul>
   </div>
-  <label class="sr" for="lang">Language</label>
-  <select id="lang" class="lang" aria-label="Language"></select>
-  <button type="button" id="theme" class="tb wide theme" aria-label="Switch between light and dark">Dark</button>
+  <div class="hdr-act">
+    <button type="button" class="hdr-ic guide-fab" id="guide-fab" aria-expanded="false" aria-controls="guide" aria-label="Ask the guide"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.3 2.4c-.6.2-.9.7-.9 1.3v.6M12 16.6v.4"/></svg><span data-i18n="gd.fab">Ask the guide</span></button>
+    <button type="button" class="hdr-ic" id="settings-btn" aria-expanded="false" aria-controls="settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span data-i18n="st.h">Settings</span></button>
+  </div>
 </header>
+<div class="sheet" id="settings" role="dialog" aria-modal="false" aria-labelledby="st-title" hidden>
+  <div class="sheet-head"><h2 id="st-title" data-i18n="st.h">Settings</h2><button type="button" class="hdr-ic" id="settings-x" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <label class="st-row" for="lang"><span data-i18n="st.lang">Language</span><select id="lang" class="lang"></select></label>
+  <fieldset class="st-sky"><legend data-i18n="st.sky">Colours</legend>
+    <label><input type="radio" name="sky" value="auto"><span class="sw sw-auto"></span><span data-i18n="st.auto">Follow the time of day</span></label>
+    <label><input type="radio" name="sky" value="dawn"><span class="sw sw-dawn"></span><span data-i18n="st.dawn">Dawn</span></label>
+    <label><input type="radio" name="sky" value="day"><span class="sw sw-day"></span><span data-i18n="st.day">Day</span></label>
+    <label><input type="radio" name="sky" value="dusk"><span class="sw sw-dusk"></span><span data-i18n="st.dusk">Dusk</span></label>
+    <label><input type="radio" name="sky" value="night"><span class="sw sw-night"></span><span data-i18n="st.night">Night</span></label>
+  </fieldset>
+  <div class="st-install" id="st-install">
+    <h3 data-i18n="st.app">Install the app</h3>
+    <p id="st-install-text" data-i18n="st.apptext">Add GlobalTCView to your home screen. It opens full screen and keeps the last update for when you are offline.</p>
+    <button type="button" class="btn" id="install-btn" hidden data-i18n="st.install">Install</button>
+  </div>
+</div>
 
 <main id="main">
 <!-- ======================= TODAY ======================= -->
@@ -306,6 +332,7 @@
       <button type="button" class="chip" data-ov="ocean" aria-pressed="false" data-i18n="ov.ocean">Ocean currents and gyres</button>
     </details>
   </aside>
+  <div class="dock">
   <div class="timebar" role="group" aria-labelledby="tm-l">
     <button type="button" class="tb" id="tm-play" aria-label="Play through the days">▶</button>
     <label id="tm-l" for="tm" class="sr">Time</label>
@@ -316,6 +343,7 @@
     <label id="lv-l" for="lv" data-i18n="lv.label">Height in the atmosphere</label>
     <input type="range" id="lv" min="0" max="5" step="1" value="1">
     <output id="lv-out" for="lv">850 hPa, about 1.5 km up</output>
+  </div>
   </div>
   <div class="wx-legend" id="wx-legend"></div>
   <div class="wx-zoom"><button type="button" class="tb" id="wz-in" aria-label="Zoom in">+</button><button type="button" class="tb" id="wz-out" aria-label="Zoom out">−</button></div>
@@ -728,7 +756,6 @@
   </div>
 </dialog>
 
-<button type="button" class="guide-fab" id="guide-fab" aria-expanded="false" aria-controls="guide"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 8.5 13.4 13.4 8.5 15.5 10.6 10.6z" fill="currentColor"/></svg><span data-i18n="gd.fab">Ask the guide</span></button>
 <section class="guide" id="guide" hidden aria-labelledby="guide-h">
   <header><h2 id="guide-h" data-i18n="gd.h">Guide</h2><button type="button" class="tb close" id="guide-x" aria-label="Close">×</button></header>
   <div class="g-log" id="g-log" aria-live="polite"></div>
@@ -737,12 +764,22 @@
 </section>
 <div class="tour" id="tour" hidden><div class="tour-spot" id="tour-spot"></div><div class="tour-tip" id="tour-tip" role="dialog" aria-live="polite"></div></div>
 <noscript><p class="banner">This site needs JavaScript.</p></noscript>
+<script>/* Some browser extensions put an AMD/CommonJS loader on the page (define, exports, module); the bundled
+   libraries would then register with it instead of creating window.d3 / THREE / topojson. Hide those names while
+   the libraries load and put them back afterwards. */
+(function(){var k={};["define","exports","module"].forEach(function(n){try{if(n in window){k[n]=window[n];window[n]=undefined;}}catch(e){}});window.__tcHidden=k;})();</script>
 <script src="vendor/three.min.js"></script>
 <script src="vendor/d3.min.js"></script>
 <script src="vendor/topojson-client.min.js"></script>
+<script>/* if a bundled library did not arrive (flaky network, stale cache), load the same version from a CDN */
+(function(){var C="https://cdn.jsdelivr.net/npm/";
+if(!window.THREE)document.write('<script src="'+C+'three@0.149.0/build/three.min.js"><\/script>');
+if(!window.d3)document.write('<script src="'+C+'d3@7.9.0/dist/d3.min.js"><\/script>');
+if(!window.topojson)document.write('<script src="'+C+'topojson-client@3.1.0/dist/topojson-client.min.js"><\/script>');})();</script>
 <script src="config.js?v=__BUILD__"></script>
 <script>window.CESIUM_BASE_URL = "https://cdn.jsdelivr.net/npm/cesium@1.145.0/Build/Cesium/";</script>
 <script src="https://cdn.jsdelivr.net/npm/cesium@1.145.0/Build/Cesium/Cesium.js" onerror="window.Cesium=undefined"></script>
+<script>(function(){var k=window.__tcHidden||{};for(var n in k){try{window[n]=k[n];}catch(e){}}})();</script>
 <script src="earth_cesium.js?v=__BUILD__"></script>
 <script src="earth.js?v=__BUILD__"></script>
 <script src="app.js?v=__BUILD__"></script>
@@ -752,5 +789,6 @@
 <script src="wx3d.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 <script src="guide.js?v=__BUILD__"></script>
+<script src="appshell.js?v=__BUILD__"></script>
 </body>
 </html>

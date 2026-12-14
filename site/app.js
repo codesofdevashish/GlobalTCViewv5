@@ -3,9 +3,14 @@
 (() => {
   "use strict";
   const banner = document.getElementById("banner");
-  const fail = (m) => { if (banner) { banner.hidden = false; banner.textContent = m; } };
-  window.addEventListener("error", (e) => fail(`Something went wrong while drawing the dashboard (${e.message}). Reloading usually fixes it.`));
-  if (!window.d3 || !window.topojson) { fail("A required library did not load. Please reload the page."); return; }
+  let failed = false;                                           // keep the first message: later errors are usually its echoes
+  const fail = (m) => { if (banner && !failed) { failed = true; banner.hidden = false; banner.textContent = m; } };
+  window.addEventListener("error", (e) => {
+    const where = e.filename ? ` in ${e.filename.split("/").pop().split("?")[0]}:${e.lineno}` : "";
+    fail(`Something went wrong while drawing the dashboard (${e.message}${where}). Reloading usually fixes it.`);
+  });
+  const missing = ["THREE", "d3", "topojson"].filter((n) => !window[n]);
+  if (missing.length) { fail(`A required library did not load (${missing.join(", ")}). Check your connection or try a private window, then reload.`); return; }
 
   // ------------------------------------------------------------------ helpers
   const CONF = window.SITE || {};
@@ -114,14 +119,10 @@
   for (const [k, label, f] of [["email", "Email", (v) => `mailto:${v}`], ["scholar", "Google Scholar"], ["github", "GitHub"], ["linkedin", "LinkedIn"], ["cv", "CV (PDF)"]])
     if (Lk[k]) $("#about-links").append(el("a", { href: f ? f(Lk[k]) : Lk[k], text: label, rel: "noopener" }));
   const cssv = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-  const themeBtn = $("#theme");
-  const themeLabel = () => { const light = document.documentElement.dataset.theme === "light"; themeBtn.textContent = light ? "☾ Dark" : "☀ Light"; };
-  themeLabel();
-  themeBtn.addEventListener("click", () => {
-    const t = document.documentElement.dataset.theme === "light" ? "dark" : "light"; document.documentElement.dataset.theme = t;
-    try { localStorage.setItem("tc-theme", t); } catch (e) { /* ignore */ }
-    themeLabel(); drawTimeline(); drawInspectorCharts(); if (STAGE === "map") { M.s = null; drawMap(); } drawImpact(); if (STAGE === "compare") loadCompare();
-  });
+  // colours follow the sky theme (appshell.js): redraw the charts whenever light and dark swap
+  new MutationObserver(() => {
+    try { drawTimeline(); drawInspectorCharts(); if (STAGE === "map") { M.s = null; drawMap(); } drawImpact(); if (STAGE === "compare") loadCompare(); } catch (e) { /* not ready yet */ }
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   const clock = () => { const d = new Date(); set("#clock", `Live ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())} UTC`); };
   clock(); setInterval(clock, 1000);
 
