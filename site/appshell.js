@@ -36,20 +36,79 @@
   document.addEventListener("click", (e) => { if (sheet && !sheet.hidden && !sheet.contains(e.target) && !btn.contains(e.target)) openSheet(false); });
 
   // ------------------------------------------------------------------ install as an app
-  let deferred = null;
-  const ib = $("#install-btn"), it = $("#st-install-text");
-  const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
-  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  // One tap on Android, Chrome and Edge (the browser's own install prompt); step-by-step help on iPhone/iPad,
+  // in other apps' built-in browsers and in browsers without a prompt. No app store needed.
   const T = (k, fb) => (window.I18N && window.I18N.t ? window.I18N.t(k, {}, fb) : fb);
-  function installText() {
-    if (!it) return;
-    if (standalone) { it.textContent = T("st.installed", "GlobalTCView is installed on this device."); if (ib) ib.hidden = true; return; }
-    if (ios) it.textContent = T("st.ios", "On iPhone or iPad: tap Share, then Add to Home Screen.");
+  const ua = navigator.userAgent;
+  const ios = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const android = /android/i.test(ua);
+  const inApp = /FBAN|FBAV|Instagram|Line\/|LinkedInApp|Snapchat|Twitter|WhatsApp|; wv\)|GSA\//i.test(ua);
+  const phone = ios || android || matchMedia("(pointer: coarse)").matches;
+  let installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  let deferred = null;
+  const store = { get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+                  set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } } };
+
+  const getBtn = $("#get-app"), sheetA = $("#app-sheet"), banner = $("#app-banner"), toast = $("#app-toast");
+  const how = () => installed ? "installed" : deferred ? "prompt" : inApp ? "inapp" : ios ? "ios" : android ? "android" : "desktop";
+  function showHow() { if (!sheetA) return; const h = how(); $$(".as-how", sheetA).forEach((el) => { el.hidden = el.dataset.how !== h; }); }
+  function refresh() {
+    if (getBtn) getBtn.hidden = installed;
+    const ib = $("#install-btn"), it = $("#st-install-text");
+    if (ib) ib.hidden = installed;
+    if (it && installed) it.textContent = T("st.installed", "GlobalTCView is installed on this device.");
+    if (installed && banner) banner.hidden = true;
+    showHow();
   }
-  window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferred = e; if (ib) ib.hidden = false; });
-  if (ib) ib.addEventListener("click", async () => { if (!deferred) return; deferred.prompt(); await deferred.userChoice; deferred = null; ib.hidden = true; });
-  window.addEventListener("appinstalled", () => { if (ib) ib.hidden = true; });
-  installText(); document.addEventListener("langchange", installText);
+  let lastFocus = null;
+  function openApp(open) {
+    if (!sheetA) return;
+    if (open) { lastFocus = document.activeElement; showHow(); sheetA.hidden = false; requestAnimationFrame(() => sheetA.classList.add("in"));
+      const f = $(".as-how:not([hidden]) .btn", sheetA) || $("#as-x"); if (f) f.focus(); }
+    else { sheetA.classList.remove("in"); sheetA.hidden = true; if (lastFocus && lastFocus.focus) lastFocus.focus(); }
+  }
+  async function install() {
+    if (!deferred) { openApp(true); return; }
+    const d = deferred; deferred = null;
+    d.prompt();
+    const choice = await d.userChoice.catch(() => ({}));
+    if (choice && choice.outcome === "accepted") { openApp(false); if (banner) banner.hidden = true; }
+    else showHow();
+  }
+  function say(msg) { if (!toast) return; toast.textContent = msg; toast.hidden = false; clearTimeout(say.t); say.t = setTimeout(() => { toast.hidden = true; }, 4500); }
+
+  window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferred = e; refresh(); });
+  window.addEventListener("appinstalled", () => {
+    installed = true; deferred = null; refresh(); openApp(false);
+    say(T("app.toast", "Installed. GlobalTCView is now on your home screen."));
+  });
+  if (getBtn) getBtn.addEventListener("click", () => openApp(true));
+  const ib = $("#install-btn"); if (ib) ib.addEventListener("click", () => { openSheet(false); openApp(true); });
+  const go = $("#as-install"); if (go) go.addEventListener("click", install);
+  const ax = $("#as-x"); if (ax) ax.addEventListener("click", () => openApp(false));
+  if (sheetA) sheetA.addEventListener("click", (e) => { if (e.target === sheetA) openApp(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && sheetA && !sheetA.hidden) openApp(false); });
+  const cp = $("#as-copy");
+  if (cp) cp.addEventListener("click", async () => {
+    const url = location.href.split("#")[0];
+    try { await navigator.clipboard.writeText(url); say(T("app.copied", "Link copied. Paste it into Safari or Chrome.")); }
+    catch (e) { window.prompt("", url); }
+  });
+
+  // A small "get the app" card on phones: shown from the second visit (or after a minute), at most once every 14 days.
+  const visits = (+store.get("tc-visits") || 0) + 1; store.set("tc-visits", String(visits));
+  const snoozed = Date.now() < (+store.get("tc-app-snooze") || 0);
+  function offer() {
+    if (!banner || installed || snoozed || !phone || (sheetA && !sheetA.hidden)) return;
+    if (location.hash === "#map") { window.addEventListener("hashchange", offer, { once: true }); return; }   // keep the map's controls clear
+    banner.hidden = false; requestAnimationFrame(() => banner.classList.add("in"));
+  }
+  if (visits >= 2) setTimeout(offer, 4000); else setTimeout(offer, 60000);
+  const snooze = () => { store.set("tc-app-snooze", String(Date.now() + 14 * 864e5)); if (banner) { banner.classList.remove("in"); banner.hidden = true; } };
+  const ag = $("#ab-go"); if (ag) ag.addEventListener("click", () => { snooze(); install(); });
+  const abx = $("#ab-x"); if (abx) abx.addEventListener("click", snooze);
+  if (/[?&]install\b/.test(location.search)) setTimeout(() => openApp(true), 600);   // a shareable link: …/?install
+  refresh(); document.addEventListener("langchange", refresh);
 
   // offline support: a service worker keeps the app and the last update (only on https or localhost)
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {

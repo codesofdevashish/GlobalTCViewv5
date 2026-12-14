@@ -61,12 +61,13 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
     <ul id="q-results" class="q-results" role="listbox" hidden></ul>
   </div>
   <div class="hdr-act">
+    <button type="button" class="get-app" id="get-app" hidden aria-haspopup="dialog" aria-controls="app-sheet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span data-i18n="app.get">Get the app</span></button>
     <button type="button" class="hdr-ic guide-fab" id="guide-fab" aria-expanded="false" aria-controls="guide" aria-label="Ask the guide"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.3 2.4c-.6.2-.9.7-.9 1.3v.6M12 16.6v.4"/></svg><span data-i18n="gd.fab">Ask the guide</span></button>
-    <button type="button" class="hdr-ic" id="settings-btn" aria-expanded="false" aria-controls="settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span data-i18n="st.h">Settings</span></button>
+    <button type="button" class="hdr-ic" id="settings-btn" aria-expanded="false" aria-controls="settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span data-i18n="set.h">Settings</span></button>
   </div>
 </header>
 <div class="sheet" id="settings" role="dialog" aria-modal="false" aria-labelledby="st-title" hidden>
-  <div class="sheet-head"><h2 id="st-title" data-i18n="st.h">Settings</h2><button type="button" class="hdr-ic" id="settings-x" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div class="sheet-head"><h2 id="st-title" data-i18n="set.h">Settings</h2><button type="button" class="hdr-ic" id="settings-x" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <label class="st-row" for="lang"><span data-i18n="st.lang">Language</span><select id="lang" class="lang"></select></label>
   <fieldset class="st-sky"><legend data-i18n="st.sky">Colours</legend>
     <label><input type="radio" name="sky" value="auto"><span class="sw sw-auto"></span><span data-i18n="st.auto">Follow the time of day</span></label>
@@ -78,9 +79,58 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
   <div class="st-install" id="st-install">
     <h3 data-i18n="st.app">Install the app</h3>
     <p id="st-install-text" data-i18n="st.apptext">Add GlobalTCView to your home screen. It opens full screen and keeps the last update for when you are offline.</p>
-    <button type="button" class="btn" id="install-btn" hidden data-i18n="st.install">Install</button>
+    <button type="button" class="btn" id="install-btn" data-i18n="st.install">Install</button>
   </div>
 </div>
+<div class="app-sheet" id="app-sheet" role="dialog" aria-modal="true" aria-labelledby="as-title" hidden>
+  <div class="as-card">
+    <button type="button" class="hdr-ic as-x" id="as-x" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <div class="as-top">
+      <img src="icon-192.png" alt="" width="72" height="72">
+      <div><h2 id="as-title">GlobalTCView</h2><p data-i18n="app.tag">Every tropical cyclone on Earth, on your home screen.</p></div>
+    </div>
+    <ul class="as-perks">
+      <li data-i18n="app.p1">Opens full screen, like any other app</li>
+      <li data-i18n="app.p2">Shows the last update when you are offline</li>
+      <li data-i18n="app.p3">Free, no sign-up, no ads, no tracking</li>
+      <li data-i18n="app.p4">Updates itself every day, nothing to download again</li>
+    </ul>
+    <div class="as-how" data-how="prompt">
+      <button type="button" class="btn as-go" id="as-install"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span data-i18n="app.install">Install GlobalTCView</span></button>
+      <p class="as-note" data-i18n="app.size">Takes a few seconds. Your phone asks you to confirm.</p>
+    </div>
+    <div class="as-how" data-how="ios">
+      <ol class="as-steps">
+        <li><span class="as-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M6 11H5v10h14V11h-1"/></svg></span><span data-i18n="app.ios1">Tap the Share button in Safari's toolbar</span></li>
+        <li><span class="as-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8v8M8 12h8"/></svg></span><span data-i18n="app.ios2">Scroll down and tap Add to Home Screen</span></li>
+        <li><span class="as-ic as-ic-t">Add</span><span data-i18n="app.ios3">Tap Add in the top corner</span></li>
+      </ol>
+    </div>
+    <div class="as-how" data-how="inapp">
+      <p data-i18n="app.inapp">This page is open inside another app. Open it in Safari (iPhone) or Chrome (Android) to install it.</p>
+      <button type="button" class="btn as-go" id="as-copy"><span data-i18n="app.copy">Copy the link</span></button>
+    </div>
+    <div class="as-how" data-how="android">
+      <ol class="as-steps">
+        <li><span class="as-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg></span><span data-i18n="app.and1">Open your browser's menu</span></li>
+        <li><span class="as-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M12 7v7M9 11l3 3 3-3"/></svg></span><span data-i18n="app.and2">Tap Install app or Add to Home screen</span></li>
+      </ol>
+    </div>
+    <div class="as-how" data-how="desktop">
+      <p data-i18n="app.desk">In Chrome or Edge, click the install icon at the right of the address bar. In Safari on a Mac, choose File, then Add to Dock. Or open this page on your phone.</p>
+    </div>
+    <div class="as-how" data-how="installed">
+      <p data-i18n="app.done">GlobalTCView is installed. Open it from your home screen or app list.</p>
+    </div>
+  </div>
+</div>
+<div class="app-banner" id="app-banner" role="region" aria-label="Get the app" hidden>
+  <img src="icon-192.png" alt="" width="40" height="40">
+  <div class="ab-t"><b data-i18n="app.btitle">GlobalTCView app</b><span data-i18n="app.bsub">Free, full screen, works offline</span></div>
+  <button type="button" class="btn ab-go" id="ab-go" data-i18n="app.bget">Install</button>
+  <button type="button" class="ab-x" id="ab-x" aria-label="Not now"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+</div>
+<div class="app-toast" id="app-toast" role="status" aria-live="polite" hidden></div>
 
 <main id="main">
 <!-- ======================= TODAY ======================= -->
