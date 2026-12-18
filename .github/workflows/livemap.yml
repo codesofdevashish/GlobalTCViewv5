@@ -27,10 +27,10 @@ jobs:
 
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
       - name: Install (only what the map needs)
-        run: pip install numpy pandas requests eccodes netCDF4
+        run: pip install numpy pandas requests eccodes netCDF4 xarray pycontrails
 
       - name: Get the latest full build of the site
         env:
