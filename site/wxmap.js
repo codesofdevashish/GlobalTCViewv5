@@ -9,6 +9,7 @@
     speed: { unit: "km/h", lo: 0, hi: 220, f: (x) => x * 3.6, stops: ["#16213f", "#23447a", "#2b74ad", "#2fa3a8", "#7cc46a", "#e6d84a", "#f28c28", "#d9342b", "#8e1f5e"] },
     pwat:  { unit: "mm", lo: 0, hi: 70, f: (x) => x, stops: ["#7b5a2e", "#c8a86a", "#efe6c4", "#8fd1c4", "#2fa3b8", "#2a62b0", "#3b2f8f", "#7a2a8c"] },
     rh:    { unit: "%", lo: 0, hi: 100, f: (x) => x, stops: ["#6e3f1a", "#b5783a", "#e2c48b", "#e9f0c9", "#9fd08a", "#3f9a55", "#155f3a"] },
+    cw:    { unit: "", lo: 0, hi: 4, min: 0.2, f: (x) => x, stops: ["#fff1a8", "#ffc94d", "#f4845f", "#d62839", "#6a0572"] },      // contrail warming, Google 0-4 scale
     con:   { unit: "", lo: 0, hi: 2, absmin: 0.5, f: (x) => x, stops: ["#ffffff", "#ffffff", "#d6246e"], cats: ["#ffffff", "#d6246e"] },
     sst:   { unit: "°C", lo: 0, hi: 32, f: (x) => x, stops: ["#08306b", "#2171b5", "#6baed6", "#c6dbef", "#fee0b6", "#fdae61", "#f46d43", "#d73027", "#7f0000"] },
     tmp:   { unit: "°C", lo: -40, hi: 35, f: (x) => x, stops: ["#3b4cc0", "#6f92f3", "#aac7fd", "#dddcdc", "#f7b89c", "#e7745b", "#b40426"] },
@@ -276,6 +277,7 @@
       if (name === "tw") return wetBulb();
       if (name === "up") { const l = L(); if (!l.w) return null; if (!l._up) { l._up = new Float32Array(l.w.length); for (let i = 0; i < l.w.length; i++) l._up[i] = -l.w[i]; } return l._up; }
       if (name === "sss") return (st.surf || {}).sss;
+      if (name === "cw") { const p = st.level; return [300, 200].includes(p) ? (st.surf || {})[`cw${p}`] : null; }
       if (name === "con") { const p = st.level, l = L(); if (![300, 250, 200].includes(p) || !l.tmp || !l.rh) return null;
         if (!l._con) { l._con = new Float32Array(l.tmp.length); for (let i = 0; i < l.tmp.length; i++) l._con[i] = contrailClass(p, l.tmp[i], l.rh[i]); }
         return l._con; }
@@ -294,7 +296,7 @@
       return R;
     }
     function scalarArray() {
-      if (["tmp", "vort", "cape", "rain", "shear", "hs", "curspd", "ivt", "sss", "up", "tw", "mjo", "kel", "er", "mrg", "con"].includes(st.scalar)) return scalarFor(st.scalar);
+      if (["tmp", "vort", "cape", "rain", "shear", "hs", "curspd", "ivt", "sss", "up", "tw", "mjo", "kel", "er", "mrg", "con", "cw"].includes(st.scalar)) return scalarFor(st.scalar);
       if (st.scalar === "pwat") return st.surf && st.surf.pwat;
       if (st.scalar === "sst") return st.surf && st.surf.sst;
       if (st.scalar === "rh") return L().rh;
@@ -644,6 +646,7 @@
         rain: st.surf ? sample(st.surf.rain6, lon, lat) : NaN, vort: l.u ? sample(vorticity(l), lon, lat) : NaN,
         up: l.w ? -sample(l.w, lon, lat) : NaN,
         ...([300, 250, 200].includes(st.level) && l.tmp ? { con: contrailClass(st.level, sample(l.tmp, lon, lat), sample(l.rh, lon, lat)), conT: sacAt(st.level).Tmax } : {}),
+        ...([300, 200].includes(st.level) && st.surf && st.surf[`cw${st.level}`] ? { cw: sample(st.surf[`cw${st.level}`], lon, lat) } : {}),
         waves: Object.fromEntries(["mjo", "kel", "er", "mrg"].map((k) => [k, st.surf && st.surf[k] ? sample(st.surf[k], lon, lat) : NaN])),
         ...(() => {                                          // the full 3D wind: w (m/s) from omega, w = -omega R T / (p g)
           const om = l.w ? sample(l.w, lon, lat) : NaN, Tc = l.tmp ? sample(l.tmp, lon, lat) : NaN, uu = sample(l.u, lon, lat), vv = sample(l.v, lon, lat);

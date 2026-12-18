@@ -380,13 +380,13 @@
     monsoon: "view=2d&flow=wind&layer=vort&level=500&mid=1&lon=85&lat=20&z=1.5", itf: "view=2d&flow=currents&layer=sss&lon=120&lat=-5&z=3", aod: "view=2d&flow=wind&layer=none&aod=1&lon=60&lat=22&z=1.15",
     heat: "view=2d&flow=wind&layer=tw&level=1000&heat=1&lon=78&lat=22&z=1.5",
     waves: "view=2d&flow=wind&layer=mjo&level=850&lon=110&lat=0&z=1.1",
-    con: "view=2d&flow=wind&layer=con&level=200&lon=-30&lat=48&z=1.3" };
+    con: "view=2d&flow=wind&layer=cw&level=200&lon=-30&lat=48&z=1.3" };
   $$("[data-scene]").forEach((b) => b.addEventListener("click", () => { location.hash = `#map?${SCENES[b.dataset.scene]}`; }));
   // phones: the layers panel opens from a button
   $("#ly-toggle").addEventListener("click", () => { const p = $("#layers-panel"), open = !p.classList.contains("open"); p.classList.toggle("open", open); $("#ly-toggle").setAttribute("aria-expanded", String(open)); });
   $("#ly-labels").addEventListener("change", (e) => both((m) => m.set("labels", e.target.checked)));
   $$('input[name="scalar"]').forEach((r) => r.addEventListener("change", () => { if (r.checked) {
-    if (r.value === "con" && wx && ![300, 200].includes(wx.levels()[+$("#lv").value])) {      // contrails live at cruise height
+    if (["con", "cw"].includes(r.value) && wx && ![300, 200].includes(wx.levels()[+$("#lv").value])) {      // contrails live at cruise height
       const i = wx.levels().indexOf(200); if (i >= 0) { $("#lv").value = i; $("#lv").dispatchEvent(new Event("input")); } }
     both((m) => m.set("scalar", r.value)); legend(); } }));
   $$(".chip[data-ov]").forEach((b) => b.addEventListener("click", async () => {
@@ -410,6 +410,13 @@
       box.append(el("p", { text: t("lg.con", { p: pl, info: t(`lv.${pl}`, {}, "") }) }), sw(R.cats[0], "lg.con1"), sw(R.cats[1], "lg.con2"));
       if (![300, 200].includes(pl)) box.append(el("p", { class: "note warn", text: t("lg.conlv") }));
       else box.append(el("p", { class: "note", text: t("lg.conn", { tc: Math.round(window.WxMap.contrail.sac(pl).Tmax) }) }), el("p", { class: "note", text: t("lg.conq") }));
+    } else if (s === "cw") {
+      const pl = wx.levels()[+$("#lv").value];
+      box.append(...bar(t("lg.cw", { p: pl, info: t(`lv.${pl}`, {}, "") }), R.stops, 0, 4, ""), el("p", { class: "note", text: t("lg.cw04") }));
+      if (![300, 200].includes(pl)) box.append(el("p", { class: "note warn", text: t("lg.conlv") }));
+      else { const a = (wx.data().surf || {})[`cw${pl}`];
+        if (!a || !a.some((v) => isFinite(v))) box.append(el("p", { class: "note warn", text: t("lg.cwnone") }));
+        box.append(el("p", { class: "note", text: t("lg.cwn") }), el("p", { class: "note", text: t("lg.cwq") })); }
     } else if (R) box.append(...bar(t(s === "speed" ? "lg.speedbg" : `lg.${s}`), R.stops, R.lo, R.hi, s === "speed" ? unitK : R.unit));
     if (wx.get("wind") && mono) box.append(el("p", { class: "note", text: t(fl === "waves" ? "lg.monowaves" : fl === "currents" ? "lg.monocur" : "lg.mono") }));
     else if (wx.get("wind") && fl === "waves") box.append(...bar(t("lg.flwaves"), F.stops, 0, 12, "m"));
@@ -447,7 +454,8 @@
       const fm = (v) => (isFinite(v) ? (v > 0 ? "+" : "") + Math.round(v) : "–");
       s2.push(t("rd.waves", { m: fm(r.waves.mjo), k: fm(r.waves.kel), e: fm(r.waves.er), g: fm(r.waves.mrg) }));
     }
-    if (wx && wx.get("scalar") === "con" && r.con != null) s2.push(t(isFinite(r.con) ? `rd.con${r.con}` : "rd.connone", { tc: Math.round(r.conT) }));
+    if (wx && wx.get("scalar") === "cw" && isFinite(r.cw)) s2.push(t("rd.cw", { v: r.cw.toFixed(1), w: t(`rd.cw${Math.min(4, Math.round(r.cw))}`) }));
+    if (wx && ["con", "cw"].includes(wx.get("scalar")) && r.con != null) s2.push(t(isFinite(r.con) ? `rd.con${r.con}` : "rd.connone", { tc: Math.round(r.conT) }));
     if (isFinite(r.tw)) s2.push(t("rd.tw", { v: r.tw.toFixed(1) }) + (r.tw >= 31 ? t("rd.tw31") : r.tw >= 28 ? t("rd.tw28") : ""));
     if (isFinite(r.hi)) s2.push(t("rd.hi", { v: Math.round(r.hi) }));
     const res3 = isFinite(r.w_ms) ? el("p", { class: "res3d", text: t("rd.res3d", { r: r.res_kmh.toFixed(1), w: (r.w_ms >= 0 ? "+" : "") + (r.w_ms * 100).toFixed(1),
