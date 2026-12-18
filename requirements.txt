@@ -13,3 +13,4 @@ imageio-ffmpeg
 cartopy
 shapely>=2
 rasterio
+pycontrails
