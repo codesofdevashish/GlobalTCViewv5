@@ -18,11 +18,11 @@ LEVELS = [1000, 850, 700, 500, 300, 200]
 SOURCES = ["https://noaa-gfs-bdp-pds.s3.amazonaws.com", "https://nomads.ncep.noaa.gov/pub/data/nccf/com/gfs/prod"]   # NOAA's AWS mirror first: no throttling
 _BLOCKED = set()                                     # servers that redirected or throttled us: skipped for the rest of the run
 NY, NX = 181, 360
-SFC = ["mslp", "pwat", "sst", "u10", "v10", "cape", "rain6", "hs", "wu", "wv", "cu", "cv", "sss", "t2", "rh2", "mjo", "kel", "er", "mrg"]
+SFC = ["mslp", "pwat", "sst", "u10", "v10", "cape", "rain6", "hs", "wu", "wv", "cu", "cv", "sss", "t2", "rh2", "mjo", "kel", "er", "mrg", "cw300", "cw200"]
 LEV = ["u", "v", "hgt", "rh", "tmp", "w"]                                  # w: vertical motion omega (Pa/s, negative = rising)
 HGT_R = {1000: (-500, 500), 850: (900, 1700), 700: (2300, 3300), 500: (4600, 6000), 300: (8000, 9900), 200: (10400, 12700)}
 TMP_R = {1000: (-50, 45), 850: (-50, 35), 700: (-50, 25), 500: (-60, 5), 300: (-75, -15), 200: (-80, -30)}
-RANGES = dict(mslp=(940, 1060), pwat=(0, 80), sst=(-2, 34), u10=(-40, 40), v10=(-40, 40), cape=(0, 5000), rain6=(0, 100), u=(-100, 100), v=(-100, 100), rh=(0, 100),
+RANGES = dict(cw300=(0, 4), cw200=(0, 4), mslp=(940, 1060), pwat=(0, 80), sst=(-2, 34), u10=(-40, 40), v10=(-40, 40), cape=(0, 5000), rain6=(0, 100), u=(-100, 100), v=(-100, 100), rh=(0, 100),
               w=(-3, 3), mjo=(-60, 60), kel=(-60, 60), er=(-60, 60), mrg=(-60, 60), t2=(-50, 55), rh2=(0, 100), hs=(0, 15), wu=(-1, 1), wv=(-1, 1), cu=(-2.5, 2.5), cv=(-2.5, 2.5), sss=(28, 40))
 RTOFS = "https://coastwatch.pfeg.noaa.gov/erddap/griddap/ncepRtofsG2DFore3hrlyProg.csv"
 _LM = os.path.join(os.path.dirname(__file__), "landmask-1deg.bin")         # 181 x 360, 1 = land (Natural Earth 1:50m, cell centres)
@@ -261,6 +261,8 @@ def write_time(fields, i, out):
                sss=c[2] if c and len(c) > 2 else miss)
     e = fields.get("_eqwaves") or {}                                            # filtered OLR anomalies (W m-2), 25S-25N
     sfc.update({k: e.get(k, miss) for k in ("mjo", "kel", "er", "mrg")})
+    cw = fields.get("_contrails") or {}                                         # contrail warming severity 0-4 (CoCiP)
+    sfc.update(cw300=cw.get(300, miss), cw200=cw.get(200, miss))
     blob = b"".join(_q(sfc[k], *RANGES[k], mask=(land | (sfc["sst"] < -2.5)) if k == "sst" else None) for k in SFC)
     open(os.path.join(out, f"t{i}_sfc.bin"), "wb").write(blob)
     for p in LEVELS:
@@ -306,6 +308,11 @@ def build(public, latest=None, sess=None):
         EQW = EQ.compute(cyc0, sess)                                            # MJO, Kelvin, equatorial Rossby and MRG waves (filtered OLR)
     except Exception as e:
         EQW = None; print(f"::warning::equatorial waves skipped ({type(e).__name__}: {e})")
+    try:
+        import contrails as CT
+        CON = CT.Forecaster(fetch_messages, sess)                               # contrail warming (CoCiP via pycontrails)
+    except Exception as e:
+        CON = None; print(f"::warning::contrail forecast skipped ({type(e).__name__}: {e})")
     plan = [(-h, cyc0 - pd.Timedelta(hours=h), 0) for h in (48, 36, 24, 12)] + [(0, cyc0, 0)] + [(fh, cyc0, fh) for fh in range(12, 121, 12)]
     for i, (off, cyc, fh) in enumerate(plan):
         try:                                                                    # one failing step must not lose the others
@@ -319,6 +326,9 @@ def build(public, latest=None, sess=None):
                 tn = min(CUR, key=lambda x: abs(x - valid))
                 if abs(tn - valid) <= pd.Timedelta(hours=12): f["_currents"] = CUR[tn]
             if EQW: f["_eqwaves"] = EQW.at(valid)
+            if CON:
+                try: f["_contrails"] = CON.at(cyc, fh)
+                except Exception as e: print(f"::warning::contrails skipped at {off:+d} h ({type(e).__name__}: {e})")
             write_time(f, len(times), out)
             times.append(dict(time=(cyc + pd.Timedelta(hours=fh)).strftime("%Y-%m-%dT%H:%MZ"), offset_h=off, kind="analysis" if fh == 0 else "forecast"))
             print(f"  weather fields: {'analysis' if fh == 0 else 'forecast'} {off:+d} h ({len(f)} messages)")
