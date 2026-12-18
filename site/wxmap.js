@@ -9,6 +9,7 @@
     speed: { unit: "km/h", lo: 0, hi: 220, f: (x) => x * 3.6, stops: ["#16213f", "#23447a", "#2b74ad", "#2fa3a8", "#7cc46a", "#e6d84a", "#f28c28", "#d9342b", "#8e1f5e"] },
     pwat:  { unit: "mm", lo: 0, hi: 70, f: (x) => x, stops: ["#7b5a2e", "#c8a86a", "#efe6c4", "#8fd1c4", "#2fa3b8", "#2a62b0", "#3b2f8f", "#7a2a8c"] },
     rh:    { unit: "%", lo: 0, hi: 100, f: (x) => x, stops: ["#6e3f1a", "#b5783a", "#e2c48b", "#e9f0c9", "#9fd08a", "#3f9a55", "#155f3a"] },
+    con:   { unit: "", lo: 0, hi: 2, absmin: 0.5, f: (x) => x, stops: ["#ffffff", "#ffffff", "#d6246e"], cats: ["#ffffff", "#d6246e"] },
     sst:   { unit: "°C", lo: 0, hi: 32, f: (x) => x, stops: ["#08306b", "#2171b5", "#6baed6", "#c6dbef", "#fee0b6", "#fdae61", "#f46d43", "#d73027", "#7f0000"] },
     tmp:   { unit: "°C", lo: -40, hi: 35, f: (x) => x, stops: ["#3b4cc0", "#6f92f3", "#aac7fd", "#dddcdc", "#f7b89c", "#e7745b", "#b40426"] },
     vort:  { unit: "×10⁻⁵ s⁻¹", lo: -20, hi: 20, f: (x) => x, stops: ["#2a5fa8", "#6fa8dc", "#e9eef2", "#f2a07a", "#c8372d"] },
@@ -53,6 +54,36 @@
   }
   const placeName = (p) => (window.I18N && window.I18N.lang === "hi" && p[5] ? p[5] : p[0]);
   const LANDS = {};
+  // ------------------------------------------------------------------ contrails
+  // Formation: Schmidt–Appleman criterion (Schumann 1996). Exhaust mixes with ambient air along a straight line in
+  // (temperature, vapour pressure) of slope G; a contrail forms if that line reaches water saturation.
+  // Persistence: ambient air at or near ice saturation. GFS humidity on pressure levels is relative to ice below
+  // -20 °C (NOAA UPP, fpvsnew) and capped at 100 %, so "long-lasting" uses RH(ice) >= 95 %.
+  const CON = { EI: 1.25, cp: 1004, eps: 0.622, Q: 43.2e6, eta: 0.3, rhiPersist: 95 };
+  const esw = (T) => Math.exp(54.842763 - 6763.22 / T - 4.21 * Math.log(T) + 0.000367 * T                // Murphy & Koop (2005), Pa
+    + Math.tanh(0.0415 * (T - 218.8)) * (53.878 - 1331.22 / T - 9.44523 * Math.log(T) + 0.014025 * T));
+  function esGFS(T) {                                       // the saturation pressure GFS used to make its RH (UPP fpvsnew)
+    const ttp = 273.16, ps = 610.78, rv = 461.5, cv = 1846, cl = 4185.5, cs = 2106, hv = 2.5e6, hf = 3.3358e5, tr = ttp / T;
+    const l = ps * tr ** (-(cv - cl) / rv) * Math.exp((-(cv - cl) / rv + hv / (rv * ttp)) * (1 - tr));
+    const i = ps * tr ** (-(cv - cs) / rv) * Math.exp((-(cv - cs) / rv + (hv + hf) / (rv * ttp)) * (1 - tr));
+    if (T >= ttp) return l; if (T < ttp - 20) return i; const w = (T - (ttp - 20)) / 20; return w * l + (1 - w) * i;
+  }
+  const SAC = {};                                            // per pressure: mixing-line slope G and its tangent temperature
+  function sacAt(p) {
+    if (SAC[p]) return SAC[p];
+    const G = CON.EI * CON.cp * p * 100 / (CON.eps * CON.Q * (1 - CON.eta));        // Pa/K
+    let a = 180, b = 280;                                     // tangent point: d(esw)/dT = G
+    for (let k = 0; k < 60; k++) { const m = (a + b) / 2, d = (esw(m + 0.01) - esw(m - 0.01)) / 0.02; if (d > G) b = m; else a = m; }
+    const Tt = (a + b) / 2; return (SAC[p] = { G, Tt, et: esw(Tt), Tmax: Tt - 273.15 });
+  }
+  function contrailClass(p, tC, rh) {                        // 0 none, 1 form but fade quickly, 2 long-lasting likely
+    if (!isFinite(tC) || !isFinite(rh)) return NaN;
+    const T = tC + 273.15, s = sacAt(p); if (T > s.Tt) return 0;
+    const e = Math.max(0, rh) / 100 * esGFS(T);                // ambient vapour pressure
+    if (e + s.G * (s.Tt - T) < s.et) return 0;                 // the mixing line never reaches water saturation
+    return (e / esGFS(T)) * 100 >= CON.rhiPersist && T < 253.16 ? 2 : 1;
+  }
+  const FIELDS = {};                                         // decoded fields shared by every map on the page (Today globe and live map)
   function landSet(res) {                                    // {land, coast} for "110m", "50m", "10m", loaded once
     if (!LANDS[res]) LANDS[res] = fetch(`vendor/land-${res}.json`).then((r) => r.json())
       .then((t) => ({ land: topojson.feature(t, t.objects.land), coast: topojson.mesh(t, t.objects.land) })).catch(() => null);
@@ -67,6 +98,7 @@
     const st = { level: 850, wind: true, scalar: "speed", contours: true, storms: true, cells: false, walker: false, nino: false,
                  rot: [-80, -12], k: 1, meta: null, flowColor: true, flow: "wind", ocean: false, fc: null, towns: [], showTowns: false, sel: null, surf: null, lev: {}, landF: null, storms: [], climate: null, dragging: false };
     let W = 0, H = 0, R = 0, dpr = 1;
+    const lite = window.matchMedia && matchMedia("(pointer: coarse)").matches;      // phones and tablets
     const proj = d3.geoOrthographic().clipAngle(90).precision(0.6);
     const path = d3.geoPath(proj, bctx);
 
@@ -84,10 +116,15 @@
     let LANDMASK = null;                                    // 1-degree Natural Earth land mask: keeps sea-only fields off the land
     const landMask = () => LANDMASK || (LANDMASK = fetch("vendor/landmask-1deg.bin").then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => (b ? new Uint8Array(b) : null)).catch(() => null));
     async function maskSea(S) { const m = await landMask(); if (!m) return; for (const k of ["sst", "hs", "wu", "wv", "cu", "cv", "sss"]) { const a = S[k]; if (a) for (let i = 0; i < a.length; i++) if (m[i]) a[i] = NaN; } }
+    function shared(url, names, ranges, sea) {                // download and decode each file once per page, not once per map
+      if (!FIELDS[url]) FIELDS[url] = getBin(url).then(async (b) => { const s = unpack(b, names, ranges); if (sea) { await maskSea(s); s.u = s.u10; s.v = s.v10; } return s; })
+        .catch((e) => { delete FIELDS[url]; throw e; });
+      return FIELDS[url];
+    }
     async function loadTime(i) {
       const M = st.meta; if (!st.cache[i]) st.cache[i] = { surf: null, lev: {} };
       const C = st.cache[i];
-      if (!C.surf) { const s = unpack(await getBin(`${st.base}t${i}_sfc.bin?c=${encodeURIComponent(M.cycle)}`), M.sfc, M.ranges); await maskSea(s); C.surf = Object.assign(s, { u: s.u10, v: s.v10 }); }
+      if (!C.surf) { C.surf = await shared(`${st.base}t${i}_sfc.bin?c=${encodeURIComponent(M.cycle)}`, M.sfc, M.ranges, true); }
       st.surf = C.surf; st.lev = C.lev;
     }
     async function load(baseUrl = "data/wx/") {
@@ -106,7 +143,7 @@
     async function levelData(p) {
       if (st.meta && st.meta.format === "bin-v2") {
         if (!st.lev[p]) { const M = st.meta, r = Object.assign({}, M.ranges, { hgt: M.ranges[`hgt${p}`], tmp: M.ranges[`tmp${p}`] });
-          st.lev[p] = unpack(await getBin(`${st.base}t${st.t}_l${p}.bin?c=${encodeURIComponent(M.cycle)}`), M.lev, r); }
+          st.lev[p] = await shared(`${st.base}t${st.t}_l${p}.bin?c=${encodeURIComponent(M.cycle)}`, M.lev, r); }
         return st.lev[p];
       }
       if (p === 1000 && st.surf && st.surf.u && !st.lev[1000]) {        // near the surface, use 10 m winds
@@ -239,6 +276,9 @@
       if (name === "tw") return wetBulb();
       if (name === "up") { const l = L(); if (!l.w) return null; if (!l._up) { l._up = new Float32Array(l.w.length); for (let i = 0; i < l.w.length; i++) l._up[i] = -l.w[i]; } return l._up; }
       if (name === "sss") return (st.surf || {}).sss;
+      if (name === "con") { const p = st.level, l = L(); if (![300, 250, 200].includes(p) || !l.tmp || !l.rh) return null;
+        if (!l._con) { l._con = new Float32Array(l.tmp.length); for (let i = 0; i < l.tmp.length; i++) l._con[i] = contrailClass(p, l.tmp[i], l.rh[i]); }
+        return l._con; }
       if (["mjo", "kel", "er", "mrg"].includes(name)) return (st.surf || {})[name];      // filtered OLR anomalies (W/m2)
       const l = L(), S = st.surf || {};
       if (name === "hs") return S.hs;
@@ -254,7 +294,7 @@
       return R;
     }
     function scalarArray() {
-      if (["tmp", "vort", "cape", "rain", "shear", "hs", "curspd", "ivt", "sss", "up", "tw", "mjo", "kel", "er", "mrg"].includes(st.scalar)) return scalarFor(st.scalar);
+      if (["tmp", "vort", "cape", "rain", "shear", "hs", "curspd", "ivt", "sss", "up", "tw", "mjo", "kel", "er", "mrg", "con"].includes(st.scalar)) return scalarFor(st.scalar);
       if (st.scalar === "pwat") return st.surf && st.surf.pwat;
       if (st.scalar === "sst") return st.surf && st.surf.sst;
       if (st.scalar === "rh") return L().rh;
@@ -266,7 +306,7 @@
 
     // ---------------------------------------------------------------- geometry
     function resize() {
-      const r = el.getBoundingClientRect(); dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const r = el.getBoundingClientRect(); dpr = Math.min(window.devicePixelRatio || 1, lite ? 1.5 : 2);
       W = Math.max(320, r.width); H = Math.max(300, r.height);
       for (const c of [base, flow]) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); c.style.width = `${W}px`; c.style.height = `${H}px`; }
       fit(); resetParticles(); draw();
@@ -515,7 +555,8 @@
     }
 
     // ---------------------------------------------------------------- streamlines
-    let parts = [], raf = 0, running = true;
+    let parts = [], raf = 0, running = true, onScreen = true, paused = false;
+    new IntersectionObserver((es) => { onScreen = es[es.length - 1].isIntersecting; }).observe(el);     // no work for a map that is hidden or scrolled away
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
     function spawn(first) {                                  // uniform random seeding over the visible disc
       for (let t = 0; t < 20; t++) {
@@ -526,12 +567,12 @@
       return { lon: 0, lat: 0, age: 0, life: 80 };
     }
     function resetParticles() {
-      const n = Math.round(Math.max(900, Math.min(3600, Math.PI * R * R / 140)));
+      const n = lite ? Math.round(Math.max(500, Math.min(1500, Math.PI * R * R / 260))) : Math.round(Math.max(900, Math.min(3600, Math.PI * R * R / 140)));
       parts = Array.from({ length: n }, () => spawn(true)); fctx.setTransform(dpr, 0, 0, dpr, 0, 0); fctx.clearRect(0, 0, W, H);
     }
     function tick() {
       raf = requestAnimationFrame(tick);
-      if (!running || !st.wind || st.dragging || !W) return;
+      if (!running || paused || !onScreen || !st.wind || st.dragging || !W) return;
       const l = L(), S = st.surf || {}; if (!l.u) return;
       const mode = st.flow, U = mode === "waves" ? S.wu : mode === "currents" ? S.cu : l.u, V = mode === "waves" ? S.wv : mode === "currents" ? S.cv : l.v;
       if (!U) return;
@@ -602,6 +643,7 @@
         sst: st.surf ? sample(st.surf.sst, lon, lat) : null, tmp: sample(l.tmp, lon, lat), cape: st.surf ? sample(st.surf.cape, lon, lat) : NaN,
         rain: st.surf ? sample(st.surf.rain6, lon, lat) : NaN, vort: l.u ? sample(vorticity(l), lon, lat) : NaN,
         up: l.w ? -sample(l.w, lon, lat) : NaN,
+        ...([300, 250, 200].includes(st.level) && l.tmp ? { con: contrailClass(st.level, sample(l.tmp, lon, lat), sample(l.rh, lon, lat)), conT: sacAt(st.level).Tmax } : {}),
         waves: Object.fromEntries(["mjo", "kel", "er", "mrg"].map((k) => [k, st.surf && st.surf[k] ? sample(st.surf[k], lon, lat) : NaN])),
         ...(() => {                                          // the full 3D wind: w (m/s) from omega, w = -omega R T / (p g)
           const om = l.w ? sample(l.w, lon, lat) : NaN, Tc = l.tmp ? sample(l.tmp, lon, lat) : NaN, uu = sample(l.u, lon, lat), vv = sample(l.v, lon, lat);
@@ -628,8 +670,8 @@
       get: (k) => st[k], monoFlow: () => !st.flowColor, rivers: () => riverList(), midSystems: () => midSystems(), aod: () => (AOD ? { day: AOD.day, canvas: AOD.img } : null), aodState: () => aodState, setStorms(list) { st.storms = list; draw(); }, getView: () => ({ lon: Math.round(-st.rot[0] * 10) / 10, lat: Math.round(-st.rot[1] * 10) / 10, k: Math.round(st.k * 100) / 100 }), theme() { resetParticles(); draw(); }, setForecast(fc) { st.fc = fc; draw(); }, setTowns(list, show) { st.towns = list; st.showTowns = show; draw(); }, select(k) { st.sel = k; draw(); }, setClimate(c) { st.climate = c; draw(); },
       focus(lon, lat, kk) { st.rot = [-lon, -lat]; if (kk) st.k = kk; useLand(); resetParticles(); draw(); },
       zoomIn: () => zoom(1.4), zoomOut: () => zoom(1 / 1.4), redraw: () => { resize(); },
-      pause(p) { running = !p; },
+      pause(p) { paused = !!p; },
     };
   }
-  window.WxMap = { create, FLOW, RAMPS, LEVEL_INFO, lut, places, placeName, landSet };
+  window.WxMap = { create, FLOW, RAMPS, LEVEL_INFO, lut, places, placeName, landSet, contrail: { classify: contrailClass, sac: sacAt, CON } };
 })();

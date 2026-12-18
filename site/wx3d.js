@@ -14,7 +14,8 @@
     const T = window.THREE, FLOW = window.WxMap.FLOW, RAMPS = window.WxMap.RAMPS;
     const canvas = Object.assign(document.createElement("canvas"), { className: "wx3d-canvas" }); el.append(canvas);
     const labels = Object.assign(document.createElement("div"), { className: "wx3d-labels" }); el.append(labels);
-    const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true }); renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const lite = (window.matchMedia && matchMedia("(pointer: coarse)").matches);
+    const renderer = new T.WebGLRenderer({ canvas, antialias: !lite, alpha: true }); renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lite ? 1.5 : 2));
     const scene = new T.Scene(), camera = new T.PerspectiveCamera(32, 1, 0.05, 100);
     let dist = 3.0; camera.position.set(0, 0, dist);
     const globe = new T.Group(); globe.rotation.order = "XYZ"; scene.add(globe);
@@ -76,9 +77,9 @@
     function buildSystems() {
       for (const s of systems) { globe.remove(s.line); s.g.dispose(); } systems = [];
       if (!st.wind) return;
-      if (st.mode === "stack" && st.vert && st.flow === "wind") { systems.push(makeSystem("3d", 11000)); return; }   // free 3D parcels
+      if (st.mode === "stack" && st.vert && st.flow === "wind") { systems.push(makeSystem("3d", lite ? 4500 : 11000)); return; }   // free 3D parcels
       const levels = st.mode === "stack" ? (src.data().meta ? src.data().meta.levels : []) : [st.level];
-      for (const p of levels) systems.push(makeSystem(p, st.mode === "stack" ? 1700 : 5200));
+      for (const p of levels) systems.push(makeSystem(p, st.mode === "stack" ? (lite ? 800 : 1700) : (lite ? 2400 : 5200)));
     }
     const fc = FLOW.lut.map(([r, g, b]) => [r / 255, g / 255, b / 255]), WHITE = [0.82, 0.86, 0.9];
     function stepSystems() {
@@ -217,7 +218,7 @@
     const lctx = lab.getContext("2d"); let placeList = []; window.WxMap.places().then((p) => { placeList = p; });
     const pv = new T.Vector3(), camDir = new T.Vector3();
     function drawPlaces() {
-      const w = el.clientWidth, h = el.clientHeight, dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = el.clientWidth, h = el.clientHeight, dpr = Math.min(window.devicePixelRatio || 1, lite ? 1.5 : 2);
       if (lab.width !== Math.round(w * dpr) || lab.height !== Math.round(h * dpr)) { lab.width = Math.round(w * dpr); lab.height = Math.round(h * dpr); lab.style.width = `${w}px`; lab.style.height = `${h}px`; }
       lctx.setTransform(dpr, 0, 0, dpr, 0, 0); lctx.clearRect(0, 0, w, h); if (!placeList.length || st.labels === false) return;
       const d = camera.position.z, rpx = (h / 2) * Math.tan(Math.asin(Math.min(0.999, 1 / d))) / Math.tan(camera.fov * D / 2);

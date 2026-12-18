@@ -66,8 +66,9 @@
 
   function create(canvas, opts = {}) {
     if (!window.THREE || !webglOK()) return null;
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const lite = (window.matchMedia && matchMedia("(pointer: coarse)").matches);                    // phones: fewer pixels, no antialiasing (the globe is small and moving)
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: !lite, alpha: true, powerPreference: lite ? "default" : "high-performance" });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lite ? 1.5 : 2));
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 200);
     let baseDist = 4.3, zf = 1, dist = 4.3; camera.position.set(0, 0, dist);
@@ -84,10 +85,14 @@
     const blank = new THREE.DataTexture(new Uint8Array([8, 16, 28, 255]), 1, 1); blank.needsUpdate = true;
     const uni = { dayT: { value: blank }, nightT: { value: blank }, waterT: { value: blank }, sun: { value: new THREE.Vector3(1, 0, 0) }, ready: { value: 0 }, showLine: { value: 1 } };
     let loaded = 0; const done = () => { if (++loaded === 3) fadeIn = performance.now(); };
-    for (const [k, f] of [["dayT", "day.jpg"], ["nightT", "night.jpg"], ["waterT", "water.jpg"]])
-      loader.load(base + f, (t) => { t.anisotropy = renderer.capabilities.getMaxAnisotropy(); uni[k].value = t; /* used as stored: sRGB in, sRGB out */ done(); }, undefined, done);
+    let texturesAsked = false;                       // the 1.8 MB of Earth images load only when the globe is first shown
+    function loadTextures() {
+      if (texturesAsked) return; texturesAsked = true;
+      for (const [k, f] of [["dayT", "day.jpg"], ["nightT", "night.jpg"], ["waterT", "water.jpg"]])
+        loader.load(base + f, (t) => { t.anisotropy = Math.min(lite ? 2 : 16, renderer.capabilities.getMaxAnisotropy()); uni[k].value = t; /* used as stored: sRGB in, sRGB out */ done(); }, undefined, done);
+    }
     let fadeIn = 0;
-    const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 96), new THREE.ShaderMaterial({ uniforms: uni, vertexShader: VERT, fragmentShader: FRAG }));
+    const earth = new THREE.Mesh(new THREE.SphereGeometry(1, lite ? 96 : 128, lite ? 64 : 96), new THREE.ShaderMaterial({ uniforms: uni, vertexShader: VERT, fragmentShader: FRAG }));
     earth.rotation.y = -Math.PI / 2; globe.add(earth);
     const atmo = new THREE.Mesh(new THREE.SphereGeometry(1.09, 96, 64), new THREE.ShaderMaterial({ vertexShader: ATMO_V2, fragmentShader: ATMO_F, uniforms: { sun: uni.sun },
       side: THREE.BackSide, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
@@ -219,7 +224,7 @@
 
     // render loop (paused when off screen)
     let visible = true;
-    new IntersectionObserver((es) => { visible = es[0].isIntersecting; }).observe(canvas);
+    new IntersectionObserver((es) => { visible = es[es.length - 1].isIntersecting;   /* the newest report wins */ if (visible) loadTextures(); }).observe(canvas);
     function resize() {
       const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return;
       renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();

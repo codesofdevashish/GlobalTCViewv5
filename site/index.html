@@ -24,7 +24,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.145.0/Build/Cesium/Widgets/widgets.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.145.0/Build/Cesium/Widgets/widgets.css" media="(pointer: fine) and (min-width: 901px)">
 <link rel="stylesheet" href="style.css?v=__BUILD__">
 <link rel="stylesheet" href="shell.css?v=__BUILD__">
 <link rel="stylesheet" href="app.css?v=__BUILD__">
@@ -327,7 +327,8 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
       <button type="button" class="chip-l" data-scene="itf" data-i18n="sc.itf">Indonesian Throughflow</button>
       <button type="button" class="chip-l" data-scene="aod" data-i18n="sc.aod">Smoke and dust</button>
       <button type="button" class="chip-l" data-scene="heat" data-i18n="sc.heat">Humid heat</button>
-      <button type="button" class="chip-l" data-scene="waves" data-i18n="sc.waves">Tropical waves</button></div>
+      <button type="button" class="chip-l" data-scene="waves" data-i18n="sc.waves">Tropical waves</button>
+      <button type="button" class="chip-l" data-scene="con" data-i18n="sc.con">Contrails</button></div>
     </details>
     <details class="lgrp" open><summary data-i18n="gp.lines">Moving lines</summary>
       <label class="tgl"><input type="checkbox" id="ly-wind" checked> <span data-i18n="ly.wind">Wind flow</span></label>
@@ -358,6 +359,8 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
       <label class="opt"><input type="radio" name="scalar" value="kel"> <span data-i18n="ly.kel">Kelvin waves</span></label>
       <label class="opt"><input type="radio" name="scalar" value="er"> <span data-i18n="ly.er">Equatorial Rossby waves</span></label>
       <label class="opt"><input type="radio" name="scalar" value="mrg"> <span data-i18n="ly.mrg">Mixed Rossby–gravity waves</span></label>
+      <p class="lsub" data-i18n="gp.air">Aviation</p>
+      <label class="opt"><input type="radio" name="scalar" value="con"> <span data-i18n="ly.con">Aircraft contrails (cruise height)</span></label>
       <p class="lsub" data-i18n="gp.haz">Heat and hazards</p>
       <label class="opt"><input type="radio" name="scalar" value="tw"> <span data-i18n="ly.tw">Humid heat stress (wet-bulb temperature)</span></label>
       <label class="opt"><input type="radio" name="scalar" value="none"> <span data-i18n="ly.none">Nothing</span></label>
@@ -828,7 +831,9 @@ if(!window.d3)document.write('<script src="'+C+'d3@7.9.0/dist/d3.min.js"><\/scri
 if(!window.topojson)document.write('<script src="'+C+'topojson-client@3.1.0/dist/topojson-client.min.js"><\/script>');})();</script>
 <script src="config.js?v=__BUILD__"></script>
 <script>window.CESIUM_BASE_URL = "https://cdn.jsdelivr.net/npm/cesium@1.145.0/Build/Cesium/";</script>
-<script src="https://cdn.jsdelivr.net/npm/cesium@1.145.0/Build/Cesium/Cesium.js" onerror="window.Cesium=undefined"></script>
+<script>/* the high-resolution Cesium globe (several MB) only on computers; phones and tablets use the light three.js globe */
+if (!(window.matchMedia && matchMedia("(pointer: coarse)").matches) && innerWidth > 900)
+  document.write('<script src="https://cdn.jsdelivr.net/npm/cesium@1.145.0/Build/Cesium/Cesium.js" onerror="window.Cesium=undefined"><\/script>');</script>
 <script>(function(){var k=window.__tcHidden||{};for(var n in k){try{window[n]=k[n];}catch(e){}}})();</script>
 <script src="earth_cesium.js?v=__BUILD__"></script>
 <script src="earth.js?v=__BUILD__"></script>
