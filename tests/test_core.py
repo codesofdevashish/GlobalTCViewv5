@@ -69,3 +69,41 @@ def test_equatorial_wave_filters():
         assert np.corrcoef(F[n][100:500].ravel(), comp[n][100:500].ravel())[0, 1] > 0.95
         for m in E.NAMES:
             if m != n: assert abs(np.corrcoef(F[n][100:500].ravel(), comp[m][100:500].ravel())[0, 1]) < 0.05
+
+
+def test_contrail_warming_scale_and_grids():
+    """CoCiP energy forcing -> Google's 0-4 scale, and GFS <-> pycontrails grid layouts round-trip."""
+    import contrails as CT
+    s = CT.severity([-1e8, 0, 2e7, 1.1e8, 2e8, 5e8, np.nan])
+    assert np.allclose(s[:6], [0, 0, 0, 2, 4, 4]) and np.isnan(s[6])
+    lat = 90 - np.arange(181.0); lon = np.arange(360.0); LON, LAT = np.meshgrid(lon, lat)
+    g = CT._grid(LAT * 1000 + LON)                               # (lon -180..179, lat -90..90)
+    assert g.shape == (360, 181) and g[0, 0] == -90 * 1000 + 180 and g[180, 90] == 0 and g[359, 180] == 90 * 1000 + 179
+    back = CT._to_map(g[:, 10:171])                              # the source grid stops at 80 degrees
+    assert np.isnan(back[:10]).all() and np.isnan(back[171:]).all()
+    assert np.array_equal(back[10:171], (LAT * 1000 + LON)[10:171])
+
+
+def test_contrail_cocip_runs_on_gfs_layout():
+    """A small CocipGrid run on made-up GFS-like fields: finite, 0-4, and warming only where the air is ice-saturated."""
+    import pytest
+    pytest.importorskip("pycontrails")
+    import pandas as pd, contrails as CT
+    lat = 90 - np.arange(181.0); lon = np.arange(360.0); LON, LAT = np.meshgrid(lon, lat)
+    esi = lambda T: np.exp(9.550426 - 5723.265 / T + 3.53068 * np.log(T) - 0.00728332 * T)
+    wet = (np.abs(LAT - 50) < 8)                                 # an ice-supersaturated band at 42-58 N, dry elsewhere
+    def fetch(cyc, fh, want, sess):
+        out = {}
+        for var, lev, _ in want:
+            if lev.endswith(" mb"):
+                p = float(lev[:-3]); T = 218.0 + (p - 200) * 0.1 + 0 * LAT
+                e = np.where(wet, 1.15, 0.3) * esi(T)
+                out[(var, lev)] = {"TMP": T, "SPFH": 0.622 * e / (p * 100 - 0.378 * e), "UGRD": 0 * LAT + 10, "VGRD": 0 * LAT, "VVEL": 0 * LAT, "ICMR": 0 * LAT}[var]
+            else:
+                out[(var, lev)] = (0 * LAT + 0.0) if var == "USWRF" else (0 * LAT + 240.0)   # night everywhere: contrails warm
+        return out
+    r = CT.Forecaster(fetch, None).at(pd.Timestamp("2026-12-14 00:00"), 0)
+    v = r[200]                                                   # 300 hPa is barely cold enough here
+    f = np.isfinite(v)
+    assert f.any() and np.nanmin(v) >= 0 and np.nanmax(v) <= 4
+    assert np.nanmean(v[wet & f]) > np.nanmean(v[~wet & f]) and np.nanmax(v[~wet & f]) == 0
