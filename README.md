@@ -1,5 +1,8 @@
 # GlobalTCView
 
+<img width="1536" height="1024" alt="GlobalTCView_v1 3 0_release_poster_QR" src="https://github.com/user-attachments/assets/cd8b7ac2-dcaa-45a9-b888-70d8d2a0dce9" />
+
+
 [![DOI](https://zenodo.org/badge/1449072755.svg)](https://doi.org/10.5281/zenodo.24157024)
 
 Every tropical cyclone on Earth, explained for the people who live with them and the scientists who study them. 
