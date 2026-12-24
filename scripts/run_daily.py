@@ -25,6 +25,7 @@ import towncast as TC
 import topo as TOPO
 import verify as V
 import tc3d.render as R
+import tc3d.cube as CUBE
 
 
 def _domain(track, pad=9.0, min_span=22.0):
@@ -40,14 +41,39 @@ def _domain(track, pad=9.0, min_span=22.0):
     return (round(la0), round(la1)), (math.floor(lo0), math.ceil(lo1)), bool(use360)
 
 
+GFS_KEEP = os.path.expanduser(os.environ.get("TC_GFS_CACHE", os.path.join(ROOT, ".cache", "gfs")))   # kept between days
+MEM_LIMIT = float(os.environ.get("TC_MEM_GB", "4")) * 1e9      # rough ceiling for one storm's fields in memory
+
+
+def _keep_domain(key, latr, lonr, use360):
+    """The domain only grows over a storm's life, so steps kept from earlier days stay usable. Stored with the steps."""
+    path = os.path.join(GFS_KEEP, key, "domain.json")
+    try:
+        old = json.load(open(path))
+        if old.get("use360") == use360:
+            latr = (min(latr[0], old["lat"][0]), max(latr[1], old["lat"][1])); lonr = (min(lonr[0], old["lon"][0]), max(lonr[1], old["lon"][1]))
+    except Exception:
+        pass
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    json.dump(dict(lat=list(latr), lon=list(lonr), use360=use360), open(path, "w"))
+    return latr, lonr
+
+
 def render_storm(st, latest, work, public, max_days, hero=False):
     key = st["key"]; wdir = os.path.join(work, key)
     t_end = min(st["last_seen"], latest).floor("3h")
-    t_start = max(st["first_seen"].floor("3h"), t_end - pd.Timedelta(days=max_days))
+    t_start = max(st["first_seen"].floor("3h"), t_end - pd.Timedelta(days=max_days))      # the whole life, up to max_days
     if t_end - t_start < pd.Timedelta(hours=12):
         t_start = t_end - pd.Timedelta(hours=12)
     tr = st["track"]; tr = tr[(tr.time >= t_start - pd.Timedelta("6h")) & (tr.time <= t_end + pd.Timedelta("6h"))]
     latr, lonr, use360 = _domain(tr)
+    latr, lonr = _keep_domain(key, latr, lonr, use360)
+    npts = ((latr[1] - latr[0]) * 4 + 1) * ((lonr[1] - lonr[0]) * 4 + 1)
+    hours = (t_end - t_start) / pd.Timedelta("1h")
+    if npts * hours * 9 * 6 * 4 * 2.5 > MEM_LIMIT:          # a very long storm over a very large area: start later
+        h_ok = int(MEM_LIMIT / (npts * 9 * 6 * 4 * 2.5)) // 3 * 3
+        t_start = t_end - pd.Timedelta(hours=max(120, h_ok))
+        print(f"  whole life too large for memory here; video starts {t_start:%d %b %H}Z")
     peak_ms = float(tr.vmax_ms.max())
     R._LAND = None                                             # reset coastline cache per storm
     R._CTX.clear()
@@ -56,7 +82,8 @@ def render_storm(st, latest, work, public, max_days, hero=False):
         t_start=str(t_start), t_end=str(t_end), lat_range=latr, lon_range=lonr, lon360=use360,
         hemi=1 if tr.lat.mean() >= 0 else -1, track_df=tr.copy(),
         vmax=float(np.clip(math.ceil(peak_ms * 1.2 / 10) * 10, 30, 80)),
-        data_file=os.path.join(wdir, "gfs.nc"), gfs_cache=os.path.join(wdir, "cache"),
+        data_file=os.path.join(wdir, "gfs.nc"), gfs_cache=os.path.join(wdir, "cache"), cube_src=os.path.join(wdir, "cube_src.nc"),
+        step_cache=os.path.join(GFS_KEEP, key),
         frame_dir=os.path.join(wdir, "frames"),
         out_mp4=os.path.join(public, "videos", f"{key}.mp4"),
         out_poster=os.path.join(public, "videos", f"{key}.jpg"),
@@ -69,6 +96,14 @@ def render_storm(st, latest, work, public, max_days, hero=False):
         R.render(ds)
         tt = pd.to_datetime(ds.time.values)
         diag_keep = R.LAST_DIAG
+        cube = None                                # storm-following 3D fields for the interactive view
+        try:
+            if os.path.exists(R.CFG["cube_src"]):
+                os.makedirs(os.path.join(public, "cubes"), exist_ok=True)
+                res = CUBE.export(R.CFG["cube_src"], tr, R.CFG["hemi"], os.path.join(public, "cubes", f"{key}.bin"), lon_norm=R._lon_norm, t0=t_start, t1=t_end)
+                if res: cube = f"cubes/{key}.bin"; print(f"  3D view: {res['steps']} steps, {len(res['levels'])} heights, {res['bytes'] / 1e6:.1f} MB")
+        except Exception:
+            traceback.print_exc()
         if hero:                                   # cinematic backdrop for the opening of the site
             try:
                 saved = {k: R.CFG[k] for k in ("clean", "figsize", "dpi", "frame_dir", "out_mp4", "out_poster", "out_diag", "show_tilt", "show_shear") if k in R.CFG}
@@ -93,7 +128,8 @@ def render_storm(st, latest, work, public, max_days, hero=False):
             traceback.print_exc()
         finally:
             R.CFG.update(keep)
-        return dict(window_start=tt[0].strftime("%Y-%m-%dT%H:%MZ"), window_end=tt[-1].strftime("%Y-%m-%dT%H:%MZ"), _rain=rain)
+        return dict(window_start=tt[0].strftime("%Y-%m-%dT%H:%MZ"), window_end=tt[-1].strftime("%Y-%m-%dT%H:%MZ"), _rain=rain,
+                    **({"cube": cube} if cube else {}))
     finally:
         shutil.rmtree(wdir, ignore_errors=True)                 # delete data + frames immediately
 
@@ -117,7 +153,7 @@ def main():
     ap.add_argument("--site-url", default="", help="live site, used to carry forward archived videos")
     ap.add_argument("--public", default=os.path.join(ROOT, "public"))
     ap.add_argument("--work", default=os.path.join(ROOT, "work"))
-    ap.add_argument("--max-days", type=float, default=5, help="length of each video window (days)")
+    ap.add_argument("--max-days", type=float, default=21, help="longest video window (days); shorter storms get their whole life")
     ap.add_argument("--max-storms", type=int, default=12)
     ap.add_argument("--archive-max", type=int, default=40)
     ap.add_argument("--include-invests", action="store_true")
@@ -164,7 +200,7 @@ def main():
     def carry(s):
         """Copy an existing video + poster (and diagnostics, if any) from the live site into public/."""
         ok = True
-        for fld in ("diag", "impact", "verify"):                         # small per-storm data files
+        for fld in ("diag", "impact", "verify", "cube"):                 # small per-storm data files
             if not s.get(fld): continue
             try:
                 r = sess.get(a.site_url.rstrip("/") + "/" + s[fld], timeout=60)
@@ -189,6 +225,12 @@ def main():
     print(f"latest TCVitals cycle: {latest}")
     print(f"  active storms: {[s['key'] for s in active]}")
     print(f"  ended in the last 8 days: {[s['key'] for s in ended]}")
+    try:                                                     # kept GFS steps: only for storms still active or recently ended
+        live = {s["key"] for s in active + ended}
+        for k in (os.listdir(GFS_KEEP) if os.path.isdir(GFS_KEEP) else []):
+            if k not in live: shutil.rmtree(os.path.join(GFS_KEEP, k), ignore_errors=True); print(f"  dropped kept GFS steps for {k}")
+    except Exception:
+        traceback.print_exc()
     active = sorted(active, key=lambda s: -s["vmax_kt"])[:a.max_storms]
     try: GUIDE = F.fetch_guidance(latest)                                  # GEFS + GFS forecast tracks
     except Exception: traceback.print_exc(); GUIDE = None
@@ -251,8 +293,8 @@ def main():
         if not info and st["key"] in prev:                         # render failed: keep yesterday's structure text
             old = prev[st["key"]].get("story", [])
             if len(old) > 1 and len(desc.get("story", [])) == 1: desc["story"].append(old[1])
-            for k in ("window_start", "window_end"):
-                if prev[st["key"]].get(k): info[k] = prev[st["key"]][k]
+            for k in ("window_start", "window_end", "cube"):
+                if prev[st["key"]].get(k) and (k != "cube" or os.path.exists(os.path.join(a.public, prev[st["key"]][k]))): info[k] = prev[st["key"]][k]
         imp_fields = {}; rain = info.pop("_rain", None) if info else None
         if EXP is not None:
             try:
