@@ -107,3 +107,77 @@ def test_contrail_cocip_runs_on_gfs_layout():
     f = np.isfinite(v)
     assert f.any() and np.nanmin(v) >= 0 and np.nanmax(v) <= 4
     assert np.nanmean(v[wet & f]) > np.nanmean(v[~wet & f]) and np.nanmax(v[~wet & f]) == 0
+
+
+def test_storm_3d_cube_export(tmp_path):
+    """The storm-following 3D file: header, layout, values decoded within one 8-bit step, cyclonic vorticity at the centre."""
+    import json, struct
+    import pandas as pd, xarray as xr
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    import tc3d.cube as CUBE
+    lev = np.array([1000, 950, 900, 850, 800, 750, 700, 650, 600, 550, 500, 450, 400, 350, 300, 250, 200], float)
+    lat = np.arange(0, 30.01, 0.25); lon = np.arange(70, 100.01, 0.25); times = pd.date_range("2026-12-12", periods=5, freq="3h")
+    LAT, LON = np.meshgrid(lat, lon, indexing="ij")
+    dx = (LON - 85) * 111e3 * np.cos(np.deg2rad(15)); dy = (LAT - 15) * 111e3; r = np.hypot(dx, dy) + 1
+    vt = np.where(r < 50e3, 40 * r / 50e3, 40 * (50e3 / r) ** 0.5)
+    shp = (len(times), len(lev)) + LAT.shape
+    u = np.broadcast_to(-vt * dy / r, shp).astype("float32"); v = np.broadcast_to(vt * dx / r, shp).astype("float32")
+    dims = ("time", "pressure_level", "latitude", "longitude")
+    ds = xr.Dataset(dict(u=(dims, u), v=(dims, v), w=(dims, np.full(shp, -1.0, "float32")), rh=(dims, np.full(shp, 80.0, "float32")),
+                         sst=(("time", "latitude", "longitude"), np.full((len(times),) + LAT.shape, 29.0, "float32")),
+                         land=(("time", "latitude", "longitude"), np.zeros((len(times),) + LAT.shape, "float32")),
+                         is_fcst=("time", np.zeros(len(times), "float32"))),
+                    coords=dict(time=times, pressure_level=lev, latitude=lat, longitude=lon))
+    src = tmp_path / "src.nc"; ds.to_netcdf(src)
+    track = pd.DataFrame(dict(time=times, lat=15.0, lon=85.0))
+    out = tmp_path / "cube.bin"
+    res = CUBE.export(str(src), track, 1, str(out))
+    assert res and res["steps"] == 3 and res["levels"][0] == 1000 and res["levels"][-1] == 200   # 00, 06 and the last (12 UTC)
+    b = out.read_bytes(); n = struct.unpack("<I", b[:4])[0]; h = json.loads(b[4:4 + n])
+    nx, ny, nz = h["nx"], h["ny"], h["nz"]; per = 5 * nz * ny * nx + 2 * ny * nx
+    assert len(b) - 4 - n == per * len(h["times"]) and h["centres"][0] == [15.0, 85.0]
+    d = np.frombuffer(b, np.uint8, offset=4 + n)[:per]
+    def var(i):
+        x = h["vars"][i]; a = d[i * nz * ny * nx:(i + 1) * nz * ny * nx].reshape(nz, ny, nx).astype(float)
+        return x["lo"] + a / 254 * (x["hi"] - x["lo"])
+    c = nx // 2
+    assert abs(var(2)[0, c, c] + 1.0) < 0.05 and abs(var(3)[5, c, c] - 80) < 0.5      # omega and RH decode within one step
+    vo = var(4)
+    assert vo[0, c, c] > 1e-3 and vo[0, c, c] > 10 * abs(vo[0, 0, 0])                 # strong cyclonic spin at the centre only
+    assert np.hypot(var(0)[0], var(1)[0]).max() > 30                                     # the wind maximum survives the 0.5-degree grid
+
+
+def test_gfs_steps_kept_between_days(tmp_path, monkeypatch):
+    """Whole-life videos: analysis steps are processed once and reused on later days, even after the domain grows."""
+    import pandas as pd, xarray as xr
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    pytest = __import__("pytest"); pytest.importorskip("netCDF4")
+    import tc3d.render as R
+    calls = []
+    def fake_read(path):
+        la = np.arange(R.CFG["lat_range"][0], R.CFG["lat_range"][1] + 0.01, 0.25); lo = np.arange(R.CFG["lon_range"][0], R.CFG["lon_range"][1] + 0.01, 0.25)
+        lev = np.array([900, 850, 800, 750, 700, 650, 600, 550, 500], float); z3 = np.zeros((lev.size, la.size, lo.size), "float32") + 1
+        z2 = np.zeros((la.size, lo.size), "float32")
+        return xr.Dataset(dict(u=(("pressure_level", "latitude", "longitude"), z3), v=(("pressure_level", "latitude", "longitude"), z3),
+                               w=(("pressure_level", "latitude", "longitude"), z3), vo=(("pressure_level", "latitude", "longitude"), z3 * 1e-4),
+                               rh=(("pressure_level", "latitude", "longitude"), z3 * 80), u200=(("latitude", "longitude"), z2), v200=(("latitude", "longitude"), z2),
+                               sst=(("latitude", "longitude"), z2 + 29), land=(("latitude", "longitude"), z2)),
+                          coords=dict(pressure_level=lev, latitude=la, longitude=lo))
+    def fake_fetch(cyc, fh, out, sess): calls.append((cyc, fh)); open(out, "wb").write(b"GRIB"); return True
+    monkeypatch.setattr(R, "_read_grib", fake_read); monkeypatch.setattr(R, "_fetch_nomads", fake_fetch)
+    monkeypatch.setattr(R, "_cycle_available", lambda c, fh, s: True); monkeypatch.setattr(R.time if hasattr(R, "time") else __import__("time"), "sleep", lambda s: None)
+    import time as _t; monkeypatch.setattr(_t, "sleep", lambda s: None)
+    keep = tmp_path / "keep"
+    def day(t1, latr):
+        R.CFG.update(t_start="2026-12-10 00:00", t_end=t1, now=t1, lat_range=latr, lon_range=(80.0, 90.0), lon360=False,
+                     data_file=str(tmp_path / "gfs.nc"), gfs_cache=str(tmp_path / "grib"), step_cache=str(keep), cube_src=None)
+        R.download_gfs()
+        return xr.load_dataset(tmp_path / "gfs.nc")
+    d1 = day("2026-12-11 00:00", (10.0, 20.0)); n1 = len(calls)
+    assert n1 == 9 and len(list(keep.glob("s_*.nc"))) == 9                     # 3-hourly over one day, all kept
+    d2 = day("2026-12-12 00:00", (10.0, 24.0))                                 # a day later; the storm moved north
+    assert len(calls) - n1 == 8                                                # only the new times were downloaded
+    assert float(d2.latitude.max()) == 24.0 and len(d2.time) == 49             # hourly fields over two days, on the larger domain
+    old = d2.u.sel(time="2026-12-10 06:00").isel(pressure_level=0)
+    assert np.isnan(old.sel(latitude=23.0).values).all() and (old.sel(latitude=15.0).values == 1).all()   # kept step: NaN only in the new strip
+    R.CFG.update(step_cache=None, now=None)
