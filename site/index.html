@@ -146,14 +146,24 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
         <a class="btn ghost" href="#map" id="go-map" data-i18n="hero.map">Explore the live map</a>
         <button type="button" class="btn ghost" id="go-guide" data-i18n="hero.guide">Ask the guide</button>
       </div>
-      <ul class="glance" id="t-glance" aria-label="At a glance"></ul>
     </div>
     <figure class="hero-globe">
       <div id="t-globe" class="t-globe" role="img" aria-label="Live winds near the surface and today's storms"></div>
+      <aside class="glance-card" aria-labelledby="gl-h">
+        <h2 id="gl-h" data-i18n="gl.h">Today at a glance</h2>
+        <ul class="glance" id="t-glance" aria-label="At a glance"></ul>
+      </aside>
       <figcaption><b data-i18n="hero.live">Live winds right now</b> <span data-i18n="hero.cap">Near the surface. Drag to turn, select to open the live map.</span></figcaption>
     </figure>
-
+    <p class="hero-credit" id="t-sat-cap"></p>
   </div>
+
+  <nav class="feat-row" aria-label="What you can do here">
+    <a class="feat" href="#storms"><img src="img/tc.jpg" alt="" loading="lazy" decoding="async" width="480" height="450"><span class="feat-t"><b data-i18n="ft.1">Live cyclone monitoring</b><span data-i18n="ft.1s">Every active storm, its track and strength, updated daily.</span></span><span class="feat-go"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></a>
+    <a class="feat" href="#map"><img src="img/atmos.jpg" alt="" loading="lazy" decoding="async" width="480" height="450"><span class="feat-t"><b data-i18n="ft.2">Atmosphere and ocean</b><span data-i18n="ft.2s">Winds, rain, sea temperature, waves and currents in 3D.</span></span><span class="feat-go"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></a>
+    <a class="feat" href="#storms" data-stage="map"><img src="img/wind.jpg" alt="" loading="lazy" decoding="async" width="480" height="450"><span class="feat-t"><b data-i18n="ft.3">Forecasts and ensembles</b><span data-i18n="ft.3s">Where a storm may go, from the 31 runs of NOAA's ensemble.</span></span><span class="feat-go"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></a>
+    <a class="feat" href="#storms" data-stage="impact"><img src="img/impact.jpg" alt="" loading="lazy" decoding="async" width="480" height="450"><span class="feat-t"><b data-i18n="ft.4">Storm impacts and exposure</b><span data-i18n="ft.4s">Who and what lies in the path: people, towns and coasts.</span></span><span class="feat-go"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></a>
+  </nav>
 
   <div class="today-grid">
     <section class="place" aria-labelledby="place-h">
@@ -173,13 +183,25 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
     </section>
   </div>
 
+  <section class="explore" aria-labelledby="ex-h">
+    <div class="sec-head"><h2 id="ex-h" data-i18n="ex.h">Explore the Earth system</h2><a class="sec-link" href="#map"><span data-i18n="ex.all">All map layers</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></div>
+    <div class="ex-row">
+    <button type="button" class="ex" data-href="#storms"><img src="img/tc.jpg" alt="" loading="lazy" decoding="async" width="480" height="450"><span class="ex-l"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a2 2 0 1 0 0-.01"/><path d="M12 4a8 8 0 0 1 7.5 5.2M12 20a8 8 0 0 1-7.5-5.2M20 12a8 8 0 0 1-5.2 7.5M4 12a8 8 0 0 1 5.2-7.5"/></svg><span data-i18n="ex.tc">Tropical cyclones</span></span></button>
+    <button type="button" class="ex" data-scene="wind"><img src="img/wind.jpg" alt="" loading="lazy" decoding="async" width="480" height="450"><span class="ex-l"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h11a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h8"/></svg><span data-i18n="ex.wind">Wind fields</span></span></button>
+    <button type="button" class="ex" data-scene="cur"><img src="img/currents.jpg" alt="" loading="lazy" decoding="async" width="480" height="450"><span class="ex-l"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9c3-3 6 3 9 0s6 3 9 0M3 15c3-3 6 3 9 0s6 3 9 0"/></svg><span data-i18n="ex.cur">Ocean currents</span></span></button>
+    <button type="button" class="ex" data-scene="waves"><img src="img/eqwaves.jpg" alt="" loading="lazy" decoding="async" width="480" height="450"><span class="ex-l"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h4l2-6 4 12 3-8 2 2h5"/></svg><span data-i18n="ex.eqw">Equatorial waves</span></span></button>
+    <button type="button" class="ex" data-scene="sea"><img src="img/ocean.jpg" alt="" loading="lazy" decoding="async" width="480" height="450"><span class="ex-l"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 16c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 5 2M2 10c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 5 2"/></svg><span data-i18n="ex.sea">Ocean waves</span></span></button>
+    <button type="button" class="ex" data-scene="con"><img src="img/contrails.jpg" alt="" loading="lazy" decoding="async" width="480" height="450"><span class="ex-l"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4 10 10M21 4l-4 9-3-3-6 2 2-3M3 20l6-6M6 21l5-5"/></svg><span data-i18n="ex.con">Contrails</span></span></button>
+    </div>
+  </section>
+
   <section class="teasers" aria-labelledby="tz-h">
     <h2 id="tz-h" data-i18n="tz.h">Understand what you see</h2>
     <div class="tz-grid">
-      <button type="button" class="tz" data-goto="cells"><span class="tz-art cells"></span><b data-i18n="tz.1">Why do the trade winds blow?</b><span data-i18n="tz.1s">The three circulation cells, on today's map</span></button>
-      <button type="button" class="tz" data-goto="sst"><span class="tz-art sst"></span><b data-i18n="tz.2">What fuels a cyclone?</b><span data-i18n="tz.2s">Warm sea: see where it is above 26.5 °C</span></button>
-      <button type="button" class="tz" data-goto="ocean"><span class="tz-art ocean"></span><b data-i18n="tz.3">How does the ocean move heat?</b><span data-i18n="tz.3s">Gyres and currents, from the Gulf Stream to the Agulhas</span></button>
-      <button type="button" class="tz" data-goto="game"><span class="tz-art game"></span><b data-i18n="tz.4">Could a cyclone form here?</b><span data-i18n="tz.4s">Play with the ingredients and watch a storm grow</span></button>
+      <button type="button" class="tz" data-goto="cells"><span class="tz-ic tzi-cells" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3.6 8.5h16.8M3.6 15.5h16.8"/><path d="M15 5.5c-1.5.6-2.5 1.6-3 3M9 18.5c1.5-.6 2.5-1.6 3-3"/><path d="M14.5 10.6l1.6 1.4-1.6 1.4M9.5 10.6 7.9 12l1.6 1.4"/></svg></span><span class="tz-tag" data-i18n="tz.tag1">On today's map</span><b data-i18n="tz.1">Why do the trade winds blow?</b><span data-i18n="tz.1s">The three circulation cells, on today's map</span><span class="tz-go"><span data-i18n="tz.go">Open</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></button>
+      <button type="button" class="tz" data-goto="sst"><span class="tz-ic tzi-sst" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 12.5V5a2 2 0 1 1 4 0v7.5a3.5 3.5 0 1 1-4 0z"/><path d="M12 9v5.5"/><path d="M2 20.5c1.7 0 1.7-1.2 3.3-1.2s1.7 1.2 3.4 1.2 1.6-1.2 3.3-1.2 1.7 1.2 3.3 1.2 1.7-1.2 3.4-1.2 1.6 1.2 3.3 1.2"/></svg></span><span class="tz-tag" data-i18n="tz.tag2">Live sea temperature</span><b data-i18n="tz.2">What fuels a cyclone?</b><span data-i18n="tz.2s">Warm sea: see where it is above 26.5 °C</span><span class="tz-go"><span data-i18n="tz.go">Open</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></button>
+      <button type="button" class="tz" data-goto="ocean"><span class="tz-ic tzi-ocean" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.6-5.7"/><path d="M17.5 2.8l-.6 3.6-3.6-.4"/><path d="M8 12.5c1.3-1.2 2.7 1.2 4 0s2.7 1.2 4 0"/></svg></span><span class="tz-tag" data-i18n="tz.tag3">Ocean currents</span><b data-i18n="tz.3">How does the ocean move heat?</b><span data-i18n="tz.3s">Gyres and currents, from the Gulf Stream to the Agulhas</span><span class="tz-go"><span data-i18n="tz.go">Open</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></button>
+      <button type="button" class="tz" data-goto="game"><span class="tz-ic tzi-game" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 12a1.8 1.8 0 1 0 0-.01"/><path d="M12 4.5a7.5 7.5 0 0 1 7 4.8M12 19.5a7.5 7.5 0 0 1-7-4.8M19.5 12a7.5 7.5 0 0 1-4.8 7M4.5 12a7.5 7.5 0 0 1 4.8-7"/></svg></span><span class="tz-tag" data-i18n="tz.tag4">Interactive game</span><b data-i18n="tz.4">Could a cyclone form here?</b><span data-i18n="tz.4s">Play with the ingredients and watch a storm grow</span><span class="tz-go"><span data-i18n="tz.go">Open</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></button>
     </div>
   </section>
 
@@ -188,7 +210,7 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
     <p class="muted" data-i18n="pr.p">General guidance. Always follow your national weather service and local authorities.</p>
     <ol class="pinfo">
       <li class="pi-phase before">
-        <div class="pi-head"><span class="pi-num">1</span><div><span class="pi-when" data-i18n="pi.t1">Days before</span><h3 data-i18n="pr.h1">When a cyclone may come</h3></div></div>
+        <div class="pi-head"><span class="pi-num"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4M8 14h3"/></svg><i>1</i></span><div><span class="pi-when" data-i18n="pi.t1">Days before</span><h3 data-i18n="pr.h1">When a cyclone may come</h3></div></div>
         <ul class="pi-list">
           <li class="pi-item"><span class="pi-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="9" width="18" height="11" rx="2"/><path d="M7 9 17 4"/><circle cx="8.5" cy="14.5" r="2.5"/><path d="M14 13h4M14 16h4"/></svg></span><div><b data-i18n="pi.1a">Follow official bulletins</b><span data-i18n="pr.1a">Follow official bulletins on radio, TV or your weather service's app.</span></div></li>
           <li class="pi-item"><span class="pi-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5h6v2M12 10.5v6M9 13.5h6"/></svg></span><div><b data-i18n="pi.1b">Keep a 3-day kit ready</b><span data-i18n="pr.1b">Keep drinking water, food, medicines, a torch, a power bank and copies of documents ready for three days.</span></div></li>
@@ -197,7 +219,7 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
         </ul>
       </li>
       <li class="pi-phase warn">
-        <div class="pi-head"><span class="pi-num">2</span><div><span class="pi-when" data-i18n="pi.t2">Hours before</span><h3 data-i18n="pr.h2">When a warning is issued</h3></div></div>
+        <div class="pi-head"><span class="pi-num"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5"/><path d="M4 16h16M10 19.5a2 2 0 0 0 4 0M12 2.5V4M4.2 6.2l1.1 1M19.8 6.2l-1.1 1"/></svg><i>2</i></span><div><span class="pi-when" data-i18n="pi.t2">Hours before</span><h3 data-i18n="pr.h2">When a warning is issued</h3></div></div>
         <ul class="pi-list">
           <li class="pi-item"><span class="pi-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12h11M11 8l4 4-4 4"/><path d="M17 4h3v16h-3"/></svg></span><div><b data-i18n="pi.2a">Move early if you are at risk</b><span data-i18n="pr.2a">Move to a shelter or strong building early if you live near the sea, in a low area or in a weak house.</span></div></li>
           <li class="pi-item"><span class="pi-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 15h18l-3 5H6z"/><path d="M12 4v11M12 5l6 6h-6"/></svg></span><div><b data-i18n="pi.2b">Fishers: return to harbour</b><span data-i18n="pr.2b">Fishers: do not go to sea, and return to harbour.</span></div></li>
@@ -206,7 +228,7 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
         </ul>
       </li>
       <li class="pi-phase after">
-        <div class="pi-head"><span class="pi-num">3</span><div><span class="pi-when" data-i18n="pi.t3">Afterwards</span><h3 data-i18n="pr.h3">After it passes</h3></div></div>
+        <div class="pi-head"><span class="pi-num"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5.5c0 4.2 3 7.8 7 9.5 4-1.7 7-5.3 7-9.5V6z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg><i>3</i></span><div><span class="pi-when" data-i18n="pi.t3">Afterwards</span><h3 data-i18n="pr.h3">After it passes</h3></div></div>
         <ul class="pi-list">
           <li class="pi-item"><span class="pi-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg></span><div><b data-i18n="pi.3a">Wait for the all-clear</b><span data-i18n="pr.3a">Wait for the all-clear before going out.</span></div></li>
           <li class="pi-item"><span class="pi-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 2 20h20z"/><path d="M13 8l-3 5h3l-2 4"/></svg></span><div><b data-i18n="pi.3b">Avoid power lines and floodwater</b><span data-i18n="pr.3b">Keep away from fallen power lines, floodwater and damaged buildings.</span></div></li>
@@ -217,7 +239,11 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
     </ol>
   </section>
 
-  <p class="today-about"><span data-i18n="ab.short">A research project, not an official warning service.</span> <a href="#about" data-i18n="ab.more">About this site, its data and methods →</a></p>
+  <div class="trust">
+    <p class="today-about"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg><span><span data-i18n="ab.short">A research project, not an official warning service.</span> <a href="#about" data-i18n="ab.more">About this site, its data and methods →</a></span></p>
+    <p><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg><span data-i18n="tr.open">Open data, open source, no sign-up</span></p>
+    <p><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V10l7-5 7 5v11M9 21v-6h6v6"/></svg><span data-i18n="tr.iith">Developed at IIT Hyderabad</span></p>
+  </div>
   <footer class="site-ftr"><p><span data-i18n="ftr">GlobalTCView by Devashish Prakash Singh, Department of Climate Change, IIT Hyderabad. Data: NOAA GFS and NCEP TCVitals, NASA, IBTrACS, GHSL, World Bank. Open source.</span> <a href="feed.xml">RSS feed</a></p></footer>
 </section>
 
@@ -462,7 +488,9 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
       <p class="pane-note" id="globe-note">Drag to turn and tilt. Select a storm to open it.</p>
     </div>
     <div class="pane" id="pane-flow" hidden>
+      <div id="s3d" class="s3d-host" hidden></div>
       <video id="v-video" muted playsinline preload="metadata"></video>
+      <button type="button" class="tb flow-mode" id="flow-mode" hidden>Show the rendered video</button>
       <p class="pane-note" id="flow-note"></p>
     </div>
     <div class="pane" id="pane-map" hidden>
@@ -845,6 +873,7 @@ if (!(window.matchMedia && matchMedia("(pointer: coarse)").matches) && innerWidt
 <script src="wx3d.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 <script src="guide.js?v=__BUILD__"></script>
+<script src="storm3d.js?v=__BUILD__"></script>
 <script src="appshell.js?v=__BUILD__"></script>
 </body>
 </html>

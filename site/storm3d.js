@@ -1,0 +1,532 @@
+/* Interactive 3D structure of a tropical cyclone (Storm analysis -> 3D flows).
+   Data: a storm-following box of GFS fields from 1000 to 200 hPa (tc3d/cube.py): winds, vertical motion,
+   relative humidity and vorticity, every 6 hours, blended smoothly in between.
+   Drawn with three.js:
+     - surfaces by raymarching a 3D texture (WebGL2): the vortex column (vorticity), rising air (omega) and the moist
+       canopy (relative humidity), shaded and coloured by height;
+     - wind particles carried by the 3D winds, coloured by speed;
+     - horizontal streamlines on a chosen level;
+     - a floor coloured by wind speed at the lowest shown level, with contours and the coast.
+   Orbit (drag), zoom (wheel or pinch), pan (right-drag, shift-drag or two fingers); height range adjustable. */
+(function () {
+  "use strict";
+  const T = window.THREE;
+  const LITE = !!(window.matchMedia && matchMedia("(pointer: coarse)").matches);
+  const H = 1.15;                                   // world height of the 1000-200 hPa column (vertical exaggeration)
+  const JET = [[0, [0.10, 0.20, 0.85]], [0.2, [0.05, 0.60, 0.95]], [0.4, [0.25, 0.85, 0.65]], [0.55, [0.75, 0.90, 0.25]],
+               [0.7, [0.98, 0.80, 0.15]], [0.85, [0.98, 0.45, 0.10]], [1, [0.85, 0.10, 0.08]]];
+  const jet = (x) => { x = Math.max(0, Math.min(1, x)); for (let i = 1; i < JET.length; i++) if (x <= JET[i][0]) {
+    const [a, ca] = JET[i - 1], [b, cb] = JET[i], f = (x - a) / (b - a); return ca.map((c, k) => c + (cb[k] - c) * f); } return JET[JET.length - 1][1]; };
+
+  // ------------------------------------------------------------------ data
+  function parse(buf) {
+    const dv = new DataView(buf), n = dv.getUint32(0, true);
+    const hdr = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
+    const { nx, ny, nz } = hdr, n3 = nx * ny * nz, n2 = nx * ny, per = hdr.vars.length * n3 + hdr.sfc.length * n2;
+    hdr.raw = new Uint8Array(buf, 4 + n); hdr.per = per; hdr.n3 = n3; hdr.n2 = n2;
+    hdr.t = hdr.times.map((s) => Date.parse(s.replace("Z", ":00Z")));
+    hdr.lnTop = Math.log(hdr.levels[0] / hdr.levels[hdr.levels.length - 1]);
+    hdr.idx = Object.fromEntries(hdr.vars.map((v, i) => [v.name, i]));
+    return hdr;
+  }
+  function decode(hdr, s) {                          // floats for one time step (particles, floor, streamlines)
+    if (!hdr.cache) hdr.cache = new Map();
+    if (hdr.cache.has(s)) return hdr.cache.get(s);
+    const o = {}, base = s * hdr.per, dq = (b, lo, hi) => (b === 255 ? NaN : lo + (b / 254) * (hi - lo));
+    hdr.vars.forEach((v, i) => { const a = new Float32Array(hdr.n3), off = base + i * hdr.n3;
+      for (let j = 0; j < hdr.n3; j++) a[j] = dq(hdr.raw[off + j], v.lo, v.hi); o[v.name] = a; });
+    hdr.sfc.forEach((v, i) => { const a = new Float32Array(hdr.n2), off = base + hdr.vars.length * hdr.n3 + i * hdr.n2;
+      for (let j = 0; j < hdr.n2; j++) a[j] = dq(hdr.raw[off + j], v.lo, v.hi); o[v.name] = a; });
+    let vmax = 0; const ku = Math.min(hdr.nz - 1, 6);   // strongest low-level vorticity (for the column threshold)
+    for (let k = 0; k <= ku; k++) for (let j = 0; j < hdr.n2; j++) { const x = o.vo[k * hdr.n2 + j]; if (x > vmax) vmax = x; }
+    o.vomax = vmax;
+    if (hdr.cache.size > 6) hdr.cache.delete(hdr.cache.keys().next().value);
+    hdr.cache.set(s, o); return o;
+  }
+  function texture(hdr, s) {                         // RGBA 3D texture: vorticity, omega, RH bytes, data flag
+    if (!hdr.tex) hdr.tex = new Map();
+    if (hdr.tex.has(s)) return hdr.tex.get(s);
+    const n3 = hdr.n3, base = s * hdr.per, r = hdr.raw, a = new Uint8Array(n3 * 4);
+    const ov = base + hdr.idx.vo * n3, ow = base + hdr.idx.w * n3, orh = base + hdr.idx.rh * n3;
+    for (let j = 0; j < n3; j++) { const v = r[ov + j], w = r[ow + j], h = r[orh + j];
+      a[j * 4] = v; a[j * 4 + 1] = w; a[j * 4 + 2] = h; a[j * 4 + 3] = v === 255 || w === 255 ? 0 : 255; }
+    const t = new T.Data3DTexture(a, hdr.nx, hdr.ny, hdr.nz);
+    t.format = T.RGBAFormat; t.type = T.UnsignedByteType; t.minFilter = t.magFilter = T.LinearFilter;
+    t.wrapS = t.wrapT = t.wrapR = T.ClampToEdgeWrapping; t.unpackAlignment = 1; t.needsUpdate = true;
+    if (hdr.tex.size > 4) { const k = hdr.tex.keys().next().value; hdr.tex.get(k).dispose(); hdr.tex.delete(k); }
+    hdr.tex.set(s, t); return t;
+  }
+
+  // ------------------------------------------------------------------ volume shader
+  const VERT = `out vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
+  const FRAG = `precision highp float; precision highp sampler3D;
+  uniform sampler3D tA, tB; uniform float mixT, H, lnTop, pBot, pSpan, steps, mode, time; uniform vec3 bmin, bmax; uniform vec2 half_;
+  uniform vec3 thr, on; uniform vec4 rng; uniform vec3 lightDir;
+  in vec3 vW; out vec4 fragColor;
+  vec3 tc(vec3 p) { float pr = pBot * exp(-p.y / H * lnTop); return vec3(p.x / (2.0 * half_.x) + 0.5, -p.z / (2.0 * half_.y) + 0.5, (pBot - pr) / pSpan); }
+  vec4 smp(vec3 p) { vec3 c = tc(p); return mix(texture(tA, c), texture(tB, c), mixT); }
+  vec3 fld(vec4 s) { float k = 255.0 / 254.0;
+    return vec3((rng.x + s.r * k * (rng.y - rng.x)) * 1e5, -(rng.z + s.g * k * (rng.w - rng.z)), s.b * k * 100.0); }
+  float ch(vec3 p, int i) { vec4 s = smp(p); if (s.a < 0.5) return -1e4; vec3 f = fld(s) - thr; return i == 0 ? f.x : (i == 1 ? f.y : f.z); }
+  vec3 jet(float x) { x = clamp(x, 0.0, 1.0);
+    vec3 c = mix(vec3(0.10, 0.20, 0.85), vec3(0.05, 0.60, 0.95), smoothstep(0.0, 0.2, x));
+    c = mix(c, vec3(0.25, 0.85, 0.65), smoothstep(0.2, 0.4, x)); c = mix(c, vec3(0.75, 0.90, 0.25), smoothstep(0.4, 0.55, x));
+    c = mix(c, vec3(0.98, 0.80, 0.15), smoothstep(0.55, 0.7, x)); c = mix(c, vec3(0.98, 0.45, 0.10), smoothstep(0.7, 0.85, x));
+    return mix(c, vec3(0.85, 0.10, 0.08), smoothstep(0.85, 1.0, x)); }
+  // ---- cloud texture: a few octaves of value noise, drifting slowly
+  float h3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+  float vn(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
+               mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
+  float fbm(vec3 p) { return 0.55 * vn(p) + 0.28 * vn(p * 2.03 + 7.1) + 0.17 * vn(p * 4.1 + 3.7); }
+  // cloud density: humid air above the threshold, thickened where air rises, broken up by the texture
+  float dens(vec3 p) {
+    vec4 s = smp(p); if (s.a < 0.5) return 0.0;
+    vec3 f = fld(s);
+    float d = smoothstep(thr.z - 12.0, thr.z + 9.0, f.z) * (0.6 + 0.4 * smoothstep(0.0, 2.5, f.y));
+    if (d <= 0.0) return 0.0;
+    float n = fbm(p * vec3(9.0, 14.0, 9.0) + vec3(time * 0.03, 0.0, time * 0.02));
+    d *= smoothstep(0.25, 0.75, n + 0.35 * d);
+    float base = smoothstep(0.03, 0.10, p.y);                // cloud base a little above the sea
+    return d * base;
+  }
+  void main() {
+    vec3 ro = cameraPosition, rd = normalize(vW - ro), inv = 1.0 / rd;
+    vec3 t0 = (bmin - ro) * inv, t1 = (bmax - ro) * inv, tl = min(t0, t1), th = max(t0, t1);
+    float tn = max(max(max(tl.x, tl.y), tl.z), 0.0), tf = min(min(th.x, th.y), th.z);
+    if (tf <= tn) discard;
+    float dt = (tf - tn) / steps; vec4 acc = vec4(0.0); vec3 prev = vec3(0.0);
+    float jit = h3(vec3(gl_FragCoord.xy, time)) * dt;          // dithering hides banding between steps
+    for (int i = 0; i < 400; i++) {
+      if (float(i) >= steps || acc.a > 0.98) break;
+      float t = tn + jit + float(i) * dt; vec3 p = ro + rd * t;
+      if (mode < 0.5) {                                        // ---- clouds
+        float d = dens(p) * on.z;
+        if (d > 0.002) {
+          float sh = 0.0;                                      // light reaching this point through the cloud above it
+          for (int j = 1; j <= 4; j++) sh += dens(p + lightDir * 0.06 * float(j));
+          float lt = exp(-sh * 2.6);
+          float hy = clamp(p.y / H, 0.0, 1.0);
+          vec3 sun = vec3(1.0, 0.97, 0.92), sky = vec3(0.50, 0.60, 0.74);
+          vec3 col = mix(sky * (0.45 + 0.25 * hy), sun, lt) * (0.55 + 0.45 * hy);   // darker, bluer cloud bases; bright tops
+          float a = 1.0 - exp(-d * dt * 26.0);
+          acc.rgb += (1.0 - acc.a) * a * col; acc.a += (1.0 - acc.a) * a;
+        }
+        if (on.x > 0.5 || on.y > 0.5) {                         // optional see-through shells in cloud mode
+          vec4 s = smp(p);
+          if (s.a > 0.5) { vec3 f = fld(s) - thr; float g = 0.0; vec3 c = vec3(0.0);
+            if (on.x > 0.5 && f.x > 0.0) { g = 0.05; c = jet(clamp(p.y / H, 0.0, 1.0)); }
+            if (on.y > 0.5 && f.y > 0.0) { g = 0.06; c = vec3(1.0, 0.55, 0.25); }
+            if (g > 0.0) { acc.rgb += (1.0 - acc.a) * g * c; acc.a += (1.0 - acc.a) * g; } }
+        }
+        continue;
+      }
+      vec4 s = smp(p);                                         // ---- structure surfaces
+      if (s.a < 0.5) { prev = vec3(0.0); continue; }
+      vec3 inside = step(thr, fld(s)) * on;
+      for (int k = 0; k < 3; k++) {
+        if (inside[k] < 0.5 || prev[k] > 0.5) continue;
+        float a0 = t - dt, a1 = t;
+        for (int r = 0; r < 4; r++) { float m = 0.5 * (a0 + a1); if (ch(ro + rd * m, k) > 0.0) a1 = m; else a0 = m; }
+        vec3 q = ro + rd * a1; float e = 0.025;
+        vec3 g = vec3(ch(q + vec3(e, 0, 0), k) - ch(q - vec3(e, 0, 0), k), ch(q + vec3(0, e, 0), k) - ch(q - vec3(0, e, 0), k),
+                      ch(q + vec3(0, 0, e), k) - ch(q - vec3(0, 0, e), k));
+        vec3 n = length(g) > 1e-6 ? -normalize(g) : -rd;
+        if (dot(n, rd) > 0.0) n = -n;
+        float hy = clamp(q.y / H, 0.0, 1.0);
+        vec3 col = k == 1 ? mix(vec3(1.0, 0.42, 0.24), vec3(1.0, 0.85, 0.30), hy) : jet(hy);
+        float alpha = k == 0 ? 1.0 : (k == 1 ? 0.85 : 0.62);
+        float dif = max(dot(n, lightDir), 0.0), rim = pow(1.0 - abs(dot(n, rd)), 2.0);
+        vec3 sh = col * (0.38 + 0.72 * dif) + 0.18 * rim;
+        acc.rgb += (1.0 - acc.a) * alpha * sh; acc.a += (1.0 - acc.a) * alpha;
+      }
+      prev = inside;
+    }
+    if (acc.a < 0.01) discard;
+    fragColor = vec4(acc.rgb / acc.a, acc.a);
+  }`;
+
+  // ------------------------------------------------------------------ the viewer
+  function create(host) {
+    if (!T) return null;
+    host.classList.add("s3d");
+    host.innerHTML = `
+      <canvas class="s3d-cv" tabindex="0" aria-label="Interactive 3D view of the storm. Drag to orbit, scroll or pinch to zoom."></canvas>
+      <div class="s3d-hud"><b class="s3d-title">3D structure</b><span class="s3d-time"></span>
+        <div class="s3d-leg"></div></div>
+      <div class="s3d-bar" role="toolbar" aria-label="3D view">
+        <button type="button" data-a="flow" aria-pressed="true" title="Pause or play the wind particles"><span>❚❚</span> Flow</button>
+        <button type="button" data-a="spin" aria-pressed="false" title="Revolve the camera around the storm">⟳ Revolve</button>
+        <button type="button" data-a="reset" title="Back to the starting view">Reset</button>
+        <button type="button" data-a="top" title="Look straight down">Top</button>
+        <button type="button" data-a="side" title="Look from the side">Side</button>
+        <button type="button" data-a="panel" aria-expanded="false" aria-controls="s3d-panel" title="Layers and heights">Layers</button>
+      </div>
+      <div class="s3d-panel" id="s3d-panel" hidden>
+        <p class="s3d-ph">Style</p>
+        <div class="s3d-seg" role="radiogroup" aria-label="Style"><label><input type="radio" name="s3d-style" data-k="style" value="clouds" checked> Clouds</label><label><input type="radio" name="s3d-style" data-k="style" value="structure"> Structure</label></div>
+        <p class="s3d-ph">Show</p>
+        <label><input type="checkbox" data-k="col"> Vortex column <small>spin (vorticity)</small></label>
+        <label><input type="checkbox" data-k="up"> Rising air <small>updrafts</small></label>
+        <label><input type="checkbox" data-k="cloud" checked> Cloud and outflow canopy <small>humid air, humidity ≥ <output data-o="rh">85</output> %</small></label>
+        <label><input type="checkbox" data-k="parts" checked> Wind particles</label>
+        <label><input type="checkbox" data-k="stream"> Streamlines at <select data-k="slev" aria-label="Streamline height"></select></label>
+        <label><input type="checkbox" data-k="floor" checked> Floor: wind speed at the lowest height</label>
+        <p class="s3d-ph">Heights</p>
+        <div class="s3d-rng"><span>Bottom</span><input type="range" data-k="kb" min="0" value="0" aria-label="Bottom height"><output data-o="kb"></output></div>
+        <div class="s3d-rng"><span>Top</span><input type="range" data-k="kt" min="0" value="0" aria-label="Top height"><output data-o="kt"></output></div>
+        <p class="s3d-ph">Thresholds</p>
+        <div class="s3d-rng"><span>Column</span><input type="range" data-k="vth" min="10" max="80" value="30" aria-label="Vortex column threshold"><output data-o="vth"></output></div>
+        <div class="s3d-rng"><span>Rising</span><input type="range" data-k="wth" min="3" max="40" value="12" aria-label="Rising air threshold"><output data-o="wth"></output></div>
+        <div class="s3d-rng"><span>Humidity</span><input type="range" data-k="rth" min="70" max="99" value="85" aria-label="Humidity threshold"><output data-o="rth"></output></div>
+        <p class="s3d-ph">Particles</p>
+        <div class="s3d-rng"><span>Speed</span><input type="range" data-k="pspd" min="1" max="20" value="6" aria-label="Particle speed"><output data-o="pspd"></output></div>
+        <p class="s3d-note">GFS model fields (0.25°, every 6 h, blended in between), in a box that follows the storm. Heights are pressure levels; the column is stretched upward for clarity.</p>
+      </div>
+      <p class="s3d-msg" hidden></p>`;
+    const cv = host.querySelector(".s3d-cv"), q = (s) => host.querySelector(s);
+    let renderer;
+    try { renderer = new T.WebGLRenderer({ canvas: cv, antialias: !LITE, alpha: false, powerPreference: LITE ? "default" : "high-performance" }); }
+    catch (e) { q(".s3d-msg").hidden = false; q(".s3d-msg").textContent = "Your browser could not start 3D graphics."; return null; }
+    const gl2 = renderer.capabilities.isWebGL2;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, LITE ? 1.25 : 1.75));
+    const scene = new T.Scene();
+    { const c = document.createElement("canvas"); c.width = 4; c.height = 256; const x = c.getContext("2d"), g = x.createLinearGradient(0, 0, 0, 256);
+      g.addColorStop(0, "#02060d"); g.addColorStop(0.55, "#0a1a2e"); g.addColorStop(1, "#14304d"); x.fillStyle = g; x.fillRect(0, 0, 4, 256);
+      scene.background = new T.CanvasTexture(c); }
+    scene.fog = new T.Fog(0x0a1a2e, 4.2, 11);
+    const cam = new T.PerspectiveCamera(38, 1, 0.01, 50);
+    const root = new T.Group(); scene.add(root);
+
+    // ---- state
+    const S = { hdr: null, s0: 0, s1: 0, mix: 0, ms: NaN, active: false, flow: true, spin: false, kb: 0, kt: 0, slev: 0,
+                show: { col: false, up: false, cloud: true, parts: true, stream: false, floor: true }, style: "clouds", vth: 0.30, wth: 1.2, rth: 85, pspd: 6, push: 0,
+                dirty: true, lastBuild: 0, built: "" };
+    const orbit = { az: -0.75, el: 0.3, dist: 3.5, tx: 0, ty: 0.42, tz: 0 };
+    const HOME = { ...orbit };
+
+    // ---- objects
+    const boxGeo = new T.BoxGeometry(1, 1, 1);
+    const volMat = gl2 ? new T.ShaderMaterial({ glslVersion: T.GLSL3, vertexShader: VERT, fragmentShader: FRAG, side: T.BackSide, transparent: true, depthWrite: false,
+      uniforms: { tA: { value: null }, tB: { value: null }, mixT: { value: 0 }, H: { value: H }, lnTop: { value: 1 }, pBot: { value: 1000 }, pSpan: { value: 800 },
+        steps: { value: LITE ? 96 : 170 }, bmin: { value: new T.Vector3() }, bmax: { value: new T.Vector3() }, half_: { value: new T.Vector2(1, 1) },
+        thr: { value: new T.Vector3(30, 1.2, 90) }, on: { value: new T.Vector3(0, 0, 1) }, rng: { value: new T.Vector4() }, mode: { value: 0 }, time: { value: 0 },
+        lightDir: { value: new T.Vector3(0.4, 0.8, 0.45).normalize() } } }) : null;
+    const vol = gl2 ? new T.Mesh(boxGeo, volMat) : null; if (vol) { vol.renderOrder = 3; root.add(vol); }
+    const floorCv = document.createElement("canvas"); floorCv.width = floorCv.height = LITE ? 256 : 384;
+    const floorTex = new T.CanvasTexture(floorCv);
+    const floor = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ map: floorTex, transparent: true, opacity: 0.96, depthWrite: true }));
+    floor.rotation.x = -Math.PI / 2; root.add(floor);
+    const frame = new T.LineSegments(new T.EdgesGeometry(boxGeo), new T.LineBasicMaterial({ color: 0x6d8aa6, transparent: true, opacity: 0.35 })); root.add(frame);
+    const strMat = new T.LineBasicMaterial({ color: 0xffe14d, transparent: true, opacity: 0.45 });
+    const stream = new T.LineSegments(new T.BufferGeometry(), strMat); stream.renderOrder = 2; root.add(stream);
+    const plane = new T.LineSegments(new T.BufferGeometry(), new T.LineBasicMaterial({ color: 0xffe14d, transparent: true, opacity: 0.55 })); root.add(plane);
+    const NP = LITE ? 900 : 2000, TRAIL = 14;
+    const pPos = new Float32Array(NP * (TRAIL - 1) * 2 * 3), pCol = new Float32Array(NP * (TRAIL - 1) * 2 * 4);
+    const pGeo = new T.BufferGeometry(); pGeo.setAttribute("position", new T.BufferAttribute(pPos, 3)); pGeo.setAttribute("color", new T.BufferAttribute(pCol, 4));
+    const parts = new T.LineSegments(pGeo, new T.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: T.AdditiveBlending })); parts.renderOrder = 4; parts.frustumCulled = false; root.add(parts);
+    const P = { gx: new Float32Array(NP), gy: new Float32Array(NP), gk: new Float32Array(NP), age: new Float32Array(NP), life: new Float32Array(NP),
+                hist: new Float32Array(NP * TRAIL * 3), sp: new Float32Array(NP) };
+    const labels = new T.Group(); root.add(labels);
+
+    // ---- geometry helpers
+    const G = { hx: 1, hz: 1 };
+    const pAt = (k) => { const L = S.hdr.levels, i = Math.max(0, Math.min(L.length - 1, Math.floor(k))), f = k - i; return i >= L.length - 1 ? L[L.length - 1] : L[i] + (L[i + 1] - L[i]) * f; };
+    const yOf = (p) => H * Math.log(S.hdr.levels[0] / p) / S.hdr.lnTop;
+    const kOf = (p) => { const L = S.hdr.levels; for (let i = 0; i < L.length - 1; i++) if (p <= L[i] && p >= L[i + 1]) return i + (L[i] - p) / (L[i] - L[i + 1]); return p > L[0] ? 0 : L.length - 1; };
+    const wx = (gx) => (gx / (S.hdr.nx - 1) * 2 - 1) * G.hx, wz = (gy) => -(gy / (S.hdr.ny - 1) * 2 - 1) * G.hz;
+
+    function sprite(text, size = 0.055, color = "#cfe3f5") {
+      const c = document.createElement("canvas"), x = c.getContext("2d"); c.width = 512; c.height = 64;
+      x.font = "600 34px system-ui, sans-serif"; x.fillStyle = color; x.textBaseline = "middle"; x.fillText(text, 6, 34);
+      const tx = new T.CanvasTexture(c);
+      const s = new T.Sprite(new T.SpriteMaterial({ map: tx, transparent: true, depthTest: false })); s.scale.set(size * 8, size, 1); s.center.set(0, 0.5); s.renderOrder = 9; return s;
+    }
+    function buildLabels() {
+      labels.children.slice().forEach((c) => { labels.remove(c); if (c.isSprite) c.material.map.dispose(); c.material.dispose(); if (c.geometry && !c.isSprite) c.geometry.dispose(); });
+      const ax = G.hx + 0.04, az = G.hz + 0.04;              // the right-front corner: beside the view, not in front of it
+      const pts = [], hdr = S.hdr;
+      for (const p of hdr.levels) if (p % 100 === 0 || p === hdr.levels[0]) {
+        if (kOf(p) < S.kb - 1e-6 || kOf(p) > S.kt + 1e-6) continue;
+        const y = yOf(p); pts.push(ax, y, az, ax + 0.05, y, az);
+        const s = sprite(`${p} hPa`); s.position.set(ax + 0.07, y, az); s.center.set(0, 0.5); labels.add(s);
+      }
+      pts.push(ax, yOf(pAt(S.kb)), az, ax, yOf(pAt(S.kt)), az);
+      const tick = new T.LineSegments(new T.BufferGeometry().setAttribute("position", new T.Float32BufferAttribute(pts, 3)), new T.LineBasicMaterial({ color: 0xcfe3f5, transparent: true, opacity: 0.7 }));
+      labels.add(tick);
+      const n = sprite("N", 0.08, "#ffffff"); n.position.set(0, yOf(pAt(S.kb)) + 0.02, -G.hz - 0.1); n.center.set(0.5, 0.5); labels.add(n);
+      const km = Math.round(2 * hdr.half * 111.2 / 100) * 100;
+      const sc = sprite(`${km.toLocaleString()} km across`, 0.05); sc.position.set(-G.hx, yOf(pAt(S.kb)) + 0.01, G.hz + 0.12); labels.add(sc);
+    }
+    function layout() {                                // box, floor and frame for the current height range
+      const yb = yOf(pAt(S.kb)), yt = yOf(pAt(S.kt));
+      frame.scale.set(2 * G.hx, yt - yb, 2 * G.hz); frame.position.set(0, (yb + yt) / 2, 0);
+      floor.scale.set(2 * G.hx, 2 * G.hz, 1); floor.position.set(0, yb - 0.002, 0);
+      if (vol) { vol.scale.copy(frame.scale); vol.position.copy(frame.position);
+        volMat.uniforms.bmin.value.set(-G.hx, yb, -G.hz); volMat.uniforms.bmax.value.set(G.hx, yt, G.hz); }
+      orbit.ty = HOME.ty = (yb + yt) / 2; buildLabels(); S.built = ""; S.dirty = true;
+    }
+
+    // ---- sampling the decoded fields (grid units: gx east, gy north, gk level index)
+    function tri(a, gx, gy, gk) {
+      const h = S.hdr, nx = h.nx, ny = h.ny, nz = h.nz;
+      if (gx < 0 || gy < 0 || gk < 0 || gx > nx - 1 || gy > ny - 1 || gk > nz - 1) return NaN;
+      const i = Math.min(nx - 2, gx | 0), j = Math.min(ny - 2, gy | 0), k = Math.min(nz - 2, gk | 0), fx = gx - i, fy = gy - j, fk = gk - k;
+      const o = (kk, jj, ii) => a[(kk * ny + jj) * nx + ii];
+      const c00 = o(k, j, i) * (1 - fx) + o(k, j, i + 1) * fx, c01 = o(k, j + 1, i) * (1 - fx) + o(k, j + 1, i + 1) * fx;
+      const c10 = o(k + 1, j, i) * (1 - fx) + o(k + 1, j, i + 1) * fx, c11 = o(k + 1, j + 1, i) * (1 - fx) + o(k + 1, j + 1, i + 1) * fx;
+      return (c00 * (1 - fy) + c01 * fy) * (1 - fk) + (c10 * (1 - fy) + c11 * fy) * fk;
+    }
+    const F = () => [S.A, S.B];
+    const W3 = [0, 0, 0];
+    function wind(gx, gy, gk) { const a = S.A, b = S.B, m = S.mix;
+      const f = (n) => { const x = tri(a[n], gx, gy, gk), y = tri(b[n], gx, gy, gk); return x + (y - x) * m; };
+      W3[0] = f("u"); W3[1] = f("v"); W3[2] = f("w"); return W3; }
+    function bil(a, gx, gy, k) { const h = S.hdr, i = Math.min(h.nx - 2, gx | 0), j = Math.min(h.ny - 2, gy | 0), fx = gx - i, fy = gy - j, o = (jj, ii) => a[(k * h.ny + jj) * h.nx + ii];
+      return (o(j, i) * (1 - fx) + o(j, i + 1) * fx) * (1 - fy) + (o(j + 1, i) * (1 - fx) + o(j + 1, i + 1) * fx) * fy; }
+
+    // ---- floor: wind speed at the lowest shown height, contours every 10 m/s, the coast
+    function buildFloor() {
+      const h = S.hdr, [a, b] = F(), m = S.mix, k = Math.round(S.kb), nx = h.nx, ny = h.ny;
+      const sp = new Float64Array(nx * ny), land = new Float64Array(nx * ny);
+      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const o = (k * ny + j) * nx + i, n = j * nx + i;
+        const u = a.u[o] + (b.u[o] - a.u[o]) * m, v = a.v[o] + (b.v[o] - a.v[o]) * m; sp[n] = Math.hypot(u, v);
+        land[n] = (a.land[n] + (b.land[n] - a.land[n]) * m) || 0; }
+      const W = floorCv.width, x = floorCv.getContext("2d"), img = x.createImageData(W, W), vmax = 60;
+      for (let py = 0; py < W; py++) for (let px = 0; px < W; px++) {
+        const gx = px / (W - 1) * (nx - 1), gy = (1 - py / (W - 1)) * (ny - 1), i = Math.min(nx - 2, gx | 0), j = Math.min(ny - 2, gy | 0), fx = gx - i, fy = gy - j;
+        const g = (A) => (A[j * nx + i] * (1 - fx) + A[j * nx + i + 1] * fx) * (1 - fy) + (A[(j + 1) * nx + i] * (1 - fx) + A[(j + 1) * nx + i + 1] * fx) * fy;
+        const s = Math.max(0, g(sp)), l = g(land), o = (py * W + px) * 4, x = Math.min(1, s / vmax), c = jet(x), a = Math.min(1, Math.max(0, (s - 12) / 25));
+        let R = 0.03 + 0.04 * x, Gc = 0.10 + 0.10 * x, B = 0.20 + 0.12 * x;          // deep ocean, a little lighter where windy
+        R += (c[0] - R) * a * 0.9; Gc += (c[1] - Gc) * a * 0.9; B += (c[2] - B) * a * 0.9;   // gale-force and stronger winds glow
+        if (l > 0.5) { R = 0.24; Gc = 0.21; B = 0.15; }
+        img.data[o] = 255 * R; img.data[o + 1] = 255 * Gc; img.data[o + 2] = 255 * B; img.data[o + 3] = 255;
+      }
+      x.putImageData(img, 0, 0);
+      if (window.d3 && d3.contours) {
+        const sx = W / (nx - 1), path = (geo) => { for (const poly of geo.coordinates) for (const ring of poly) { x.beginPath();
+          ring.forEach(([gx, gy], n) => { const X = gx * sx, Y = W - gy * sx; n ? x.lineTo(X, Y) : x.moveTo(X, Y); }); x.stroke(); } };
+        const flipY = (A) => { const o = new Float64Array(nx * ny); for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) o[j * nx + i] = A[j * nx + i]; return o; };
+        x.lineWidth = 1; x.strokeStyle = "rgba(220,235,250,.28)";
+        d3.contours().size([nx, ny]).thresholds([10, 20, 30, 40, 50, 60, 70])(flipY(sp)).forEach(path);
+        x.lineWidth = 2; x.strokeStyle = "rgba(235,225,200,.9)"; d3.contours().size([nx, ny]).thresholds([0.5])(flipY(land)).forEach(path);
+      }
+      floorTex.needsUpdate = true;
+    }
+    // ---- streamlines on one level
+    function buildStream() {
+      const h = S.hdr, k = S.slev, y = yOf(h.levels[k]) + 0.003, out = [], [a, b] = F(), m = S.mix;
+      const uv = (gx, gy) => { if (gx < 0 || gy < 0 || gx > h.nx - 1 || gy > h.ny - 1) return null;
+        const u = bil(a.u, gx, gy, k) * (1 - m) + bil(b.u, gx, gy, k) * m, v = bil(a.v, gx, gy, k) * (1 - m) + bil(b.v, gx, gy, k) * m;
+        const s = Math.hypot(u, v); return s > 0.3 && isFinite(s) ? [u / s, v / s] : null; };
+      const seeds = LITE ? 11 : 15, used = new Uint8Array(h.nx * h.ny);
+      for (let sj = 0; sj < seeds; sj++) for (let si = 0; si < seeds; si++) {
+        const gx0 = (si + 0.5) / seeds * (h.nx - 1), gy0 = (sj + 0.5) / seeds * (h.ny - 1);
+        if (used[Math.round(gy0) * h.nx + Math.round(gx0)]) continue;
+        for (const dir of [1, -1]) { let gx = gx0, gy = gy0;
+          for (let n = 0; n < 70; n++) { const d = uv(gx, gy); if (!d) break;
+            const mx = gx + d[0] * 0.25 * dir, my = gy + d[1] * 0.25 * dir, d2 = uv(mx, my); if (!d2) break;
+            const nx2 = gx + d2[0] * 0.5 * dir, ny2 = gy + d2[1] * 0.5 * dir;
+            const c = Math.round(ny2) * h.nx + Math.round(nx2); if (n > 3 && used[c] > 1) break; used[c] = Math.min(255, used[c] + 1);
+            out.push(wx(gx), y, wz(gy), wx(nx2), y, wz(ny2)); gx = nx2; gy = ny2; } }
+      }
+      stream.geometry.dispose(); stream.geometry = new T.BufferGeometry().setAttribute("position", new T.Float32BufferAttribute(out, 3));
+      const r = [-G.hx, y, -G.hz, G.hx, y, -G.hz, G.hx, y, -G.hz, G.hx, y, G.hz, G.hx, y, G.hz, -G.hx, y, G.hz, -G.hx, y, G.hz, -G.hx, y, -G.hz];
+      plane.geometry.dispose(); plane.geometry = new T.BufferGeometry().setAttribute("position", new T.Float32BufferAttribute(r, 3));
+    }
+    // ---- particles
+    const pcol = (sp) => { const x = Math.min(1, sp / 60);            // calm: pale blue; strong: white, then gold and red
+      return x < 0.5 ? [0.45 + 0.9 * x, 0.70 + 0.5 * x, 1.0] : x < 0.8 ? [0.9 + 0.3 * (x - 0.5), 0.95 - 0.5 * (x - 0.5), 1 - 2.3 * (x - 0.5)] : [1, 0.8 - 2 * (x - 0.8), 0.3 - (x - 0.8)]; };
+    function spawn(i) {
+      const h = S.hdr, r = Math.sqrt(Math.random()) * 0.48, th = Math.random() * 6.283;
+      P.gx[i] = (0.5 + r * Math.cos(th)) * (h.nx - 1); P.gy[i] = (0.5 + r * Math.sin(th)) * (h.ny - 1);
+      const z = Math.random(), span = S.kt - S.kb;          // most air moves in the low-level inflow and the upper outflow
+      P.gk[i] = S.kb + span * (z < 0.55 ? Math.random() * 0.3 : z < 0.8 ? 0.7 + Math.random() * 0.3 : 0.3 + Math.random() * 0.4);
+      P.age[i] = 0; P.life[i] = 4 + Math.random() * 5;
+      const X = wx(P.gx[i]), Y = yOf(pAt(P.gk[i])), Z = wz(P.gy[i]);
+      for (let t = 0; t < TRAIL; t++) { const o = (i * TRAIL + t) * 3; P.hist[o] = X; P.hist[o + 1] = Y; P.hist[o + 2] = Z; }
+    }
+    function stepParticles(dt) {
+      const h = S.hdr, mlat = h.res * 111.2e3, clat = h.centres[S.s0][0], mlon = mlat * Math.cos(clat * Math.PI / 180);
+      const secs = S.pspd * 750 * dt;                  // model seconds per frame
+      S.push += dt; const shift = S.push > 0.06; if (shift) S.push = 0;
+      for (let i = 0; i < NP; i++) {
+        P.age[i] += dt; const ww = wind(P.gx[i], P.gy[i], P.gk[i]), u = ww[0], v = ww[1], w = ww[2];
+        if (!isFinite(u) || P.age[i] > P.life[i] || P.gk[i] < S.kb - 0.01 || P.gk[i] > S.kt + 0.01) { spawn(i); continue; }
+        P.gx[i] += u * secs / mlon; P.gy[i] += v * secs / mlat;
+        const p = pAt(P.gk[i]) + w * secs * 0.25 / 100;   // omega (Pa/s) moves the particle in pressure, gently boosted
+        P.gk[i] = kOf(p); P.sp[i] = Math.hypot(u, v);
+        const o = i * TRAIL * 3; if (shift) P.hist.copyWithin(o, o + 3, o + TRAIL * 3);
+        const e = o + (TRAIL - 1) * 3; P.hist[e] = wx(P.gx[i]); P.hist[e + 1] = yOf(p); P.hist[e + 2] = wz(P.gy[i]);
+      }
+      let n = 0;
+      for (let i = 0; i < NP; i++) { const c = pcol(P.sp[i]), o = i * TRAIL * 3, fade = Math.min(1, P.age[i] / 0.6, (P.life[i] - P.age[i]) / 0.6) * 0.55;
+        for (let t = 0; t < TRAIL - 1; t++) { const a0 = o + t * 3, q6 = n * 6, q8 = n * 8;
+          for (let z = 0; z < 6; z++) pPos[q6 + z] = P.hist[a0 + z];
+          pCol[q8] = pCol[q8 + 4] = c[0]; pCol[q8 + 1] = pCol[q8 + 5] = c[1]; pCol[q8 + 2] = pCol[q8 + 6] = c[2];
+          pCol[q8 + 3] = (t / (TRAIL - 1)) * fade * 0.9; pCol[q8 + 7] = ((t + 1) / (TRAIL - 1)) * fade * 0.9; n++; } }
+      pGeo.attributes.position.needsUpdate = true; pGeo.attributes.color.needsUpdate = true;
+    }
+
+    // ---- time
+    function applyTime() {
+      const h = S.hdr; if (!h) return;
+      const t = isFinite(S.ms) ? Math.min(Math.max(S.ms, h.t[0]), h.t[h.t.length - 1]) : h.t[h.t.length - 1];
+      let s = 0; while (s < h.t.length - 2 && t > h.t[s + 1]) s++;
+      S.s0 = s; S.s1 = Math.min(s + 1, h.t.length - 1); S.mix = h.t[S.s1] > h.t[s] ? (t - h.t[s]) / (h.t[S.s1] - h.t[s]) : 0;
+      S.A = decode(h, S.s0); S.B = decode(h, S.s1);
+      if (vol) { volMat.uniforms.tA.value = texture(h, S.s0); volMat.uniforms.tB.value = texture(h, S.s1); volMat.uniforms.mixT.value = S.mix; }
+      const d = new Date(t), fc = h.fcst[S.s0] || h.fcst[S.s1];
+      q(".s3d-time").textContent = `${d.toISOString().slice(0, 16).replace("T", " ")} UTC${fc ? " · GFS forecast" : ""}`;
+      const out = isFinite(S.ms) && (S.ms < h.t[0] - 36e5 || S.ms > h.t[h.t.length - 1] + 36e5);
+      const msg = q(".s3d-msg"); msg.hidden = !out;
+      if (out) msg.textContent = `The 3D data covers ${h.times[0].slice(0, 16).replace("T", " ")} to ${h.times[h.times.length - 1].slice(0, 16).replace("T", " ")} UTC. Move the timeline into that period.`;
+      uniforms(); S.dirty = true;
+    }
+    function uniforms() {
+      if (!vol || !S.hdr) return;
+      const [a, b] = F(), vmax = a.vomax + (b.vomax - a.vomax) * S.mix, h = S.hdr, U = volMat.uniforms;
+      U.thr.value.set(Math.max(8, S.vth * vmax * 1e5), S.wth, S.rth);
+      U.on.value.set(+S.show.col, +S.show.up, +S.show.cloud); U.mode.value = S.style === "structure" ? 1 : 0;
+      const v = h.vars[h.idx.vo], w = h.vars[h.idx.w]; U.rng.value.set(v.lo, v.hi, w.lo, w.hi);
+      vol.visible = S.show.col || S.show.up || S.show.cloud;
+      legend(vmax);
+    }
+    function legend(vmax) {
+      const L = [];
+      if (S.style === "clouds" && S.show.cloud) L.push(`<span><i style="background:linear-gradient(90deg,#5f6f86,#ffffff)"></i>Cloud: humid air (≥ ${S.rth} %), thicker where air rises</span>`);
+      if (S.show.col) L.push(`<span><i style="background:linear-gradient(90deg,#1a33d9,#0d99f2,#40d9a6,#bfe640,#fac926,#fa731a,#d91a14)"></i>Vortex column: spin above ${Math.round(Math.max(8, S.vth * vmax * 1e5))}×10⁻⁵ s⁻¹, coloured by height</span>`);
+      if (S.show.up) L.push(`<span><i style="background:linear-gradient(90deg,#ff6b3d,#ffd94d)"></i>Rising air: faster than ${S.wth.toFixed(1)} Pa/s upward</span>`);
+      if (S.style === "structure" && S.show.cloud) L.push(`<span><i style="background:linear-gradient(90deg,#1a33d9,#40d9a6,#fac926,#d91a14);opacity:.65"></i>Moist air: humidity ≥ ${S.rth} %, coloured by height</span>`);
+      if (S.show.parts) L.push(`<span><i style="background:linear-gradient(90deg,#73b3ff,#ffffff,#ffc34d,#ff5533)"></i>Wind particles: calm to 60 m/s</span>`);
+      if (S.show.floor) L.push(`<span><i style="background:linear-gradient(90deg,#08193a,#40d9a6,#fac926,#d91a14)"></i>Sea: glows where winds pass 12 m/s</span>`);
+      if (S.show.stream) L.push(`<span><i style="background:#ffe14d"></i>Streamlines at ${S.hdr.levels[S.slev]} hPa</span>`);
+      if (!vol) L.push(`<span>Surfaces need WebGL 2, which this browser does not offer.</span>`);
+      q(".s3d-leg").innerHTML = L.join("");
+    }
+
+    // ---- camera: orbit, zoom, pan (mouse, wheel, touch)
+    function placeCam() {
+      orbit.el = Math.max(-0.15, Math.min(1.53, orbit.el)); orbit.dist = Math.max(1.4, Math.min(12, orbit.dist));
+      cam.position.set(orbit.tx + orbit.dist * Math.cos(orbit.el) * Math.sin(orbit.az), orbit.ty + orbit.dist * Math.sin(orbit.el), orbit.tz + orbit.dist * Math.cos(orbit.el) * Math.cos(orbit.az));
+      cam.lookAt(orbit.tx, orbit.ty, orbit.tz); S.dirty = true;
+    }
+    const ptr = new Map(); let pinch = 0, panMode = false, moved = false;
+    cv.addEventListener("contextmenu", (e) => e.preventDefault());
+    cv.addEventListener("pointerdown", (e) => { cv.setPointerCapture(e.pointerId); ptr.set(e.pointerId, [e.clientX, e.clientY]); panMode = e.button === 2 || e.shiftKey; moved = false;
+      if (ptr.size === 2) { const [a, b] = [...ptr.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); } stopSpin(); });
+    cv.addEventListener("pointermove", (e) => {
+      if (!ptr.has(e.pointerId)) return; const [x0, y0] = ptr.get(e.pointerId), dx = e.clientX - x0, dy = e.clientY - y0; ptr.set(e.pointerId, [e.clientX, e.clientY]);
+      if (Math.abs(dx) + Math.abs(dy) > 1) moved = true;
+      if (ptr.size === 2) { const [a, b] = [...ptr.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) orbit.dist *= pinch / d; pinch = d; pan(dx / 2, dy / 2); }
+      else if (panMode) pan(dx, dy); else { orbit.az -= dx * 0.008; orbit.el += dy * 0.006; }
+      placeCam(); });
+    const up = (e) => { ptr.delete(e.pointerId); if (ptr.size < 2) pinch = 0; };
+    cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
+    cv.addEventListener("wheel", (e) => { e.preventDefault(); orbit.dist *= Math.exp(e.deltaY * 0.0012); placeCam(); }, { passive: false });
+    function pan(dx, dy) { const s = orbit.dist * 0.0016, ca = Math.cos(orbit.az), sa = Math.sin(orbit.az);
+      orbit.tx -= (dx * ca) * s; orbit.tz -= (-dx * sa) * s; orbit.ty += dy * s * Math.cos(orbit.el); }
+    cv.addEventListener("keydown", (e) => { const k = e.key; let used = true;
+      if (k === "ArrowLeft") orbit.az += 0.08; else if (k === "ArrowRight") orbit.az -= 0.08; else if (k === "ArrowUp") orbit.el += 0.06; else if (k === "ArrowDown") orbit.el -= 0.06;
+      else if (k === "+" || k === "=") orbit.dist *= 0.9; else if (k === "-") orbit.dist *= 1.1; else used = false;
+      if (used) { e.preventDefault(); stopSpin(); placeCam(); } });
+    function stopSpin() { if (S.spin) { S.spin = false; q('[data-a="spin"]').setAttribute("aria-pressed", "false"); } }
+
+    // ---- toolbar and panel
+    host.querySelector(".s3d-bar").addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return; const a = b.dataset.a;
+      if (a === "flow") { S.flow = !S.flow; b.setAttribute("aria-pressed", String(S.flow)); b.querySelector("span").textContent = S.flow ? "❚❚" : "▶"; }
+      else if (a === "spin") { S.spin = !S.spin; b.setAttribute("aria-pressed", String(S.spin)); }
+      else if (a === "reset") { Object.assign(orbit, HOME); placeCam(); }
+      else if (a === "top") { orbit.el = 1.53; orbit.dist = Math.max(orbit.dist, 3.6); placeCam(); }
+      else if (a === "side") { orbit.el = 0.02; placeCam(); }
+      else if (a === "panel") { const p = q(".s3d-panel"); p.hidden = !p.hidden; b.setAttribute("aria-expanded", String(!p.hidden)); }
+      S.dirty = true;
+    });
+    const out = (k, v) => { const o = q(`[data-o="${k}"]`); if (o) o.textContent = v; };
+    host.querySelector(".s3d-panel").addEventListener("input", (e) => {
+      const el = e.target, k = el.dataset.k; if (!k || !S.hdr) return;
+      if (el.type === "checkbox") S.show[k] = el.checked;
+      else if (k === "style") setStyle(el.value);
+      else if (k === "kb" || k === "kt") {
+        let kb = +q('[data-k="kb"]').value, kt = +q('[data-k="kt"]').value;
+        if (kt - kb < 2) { if (k === "kb") kb = Math.max(0, kt - 2); else kt = Math.min(S.hdr.nz - 1, kb + 2); q('[data-k="kb"]').value = kb; q('[data-k="kt"]').value = kt; }
+        S.kb = kb; S.kt = kt; levelOutputs(); fillStreamLevels(); layout();
+        for (let i = 0; i < NP; i++) if (P.gk[i] < S.kb || P.gk[i] > S.kt) spawn(i);
+      }
+      else if (k === "slev") S.slev = +el.value;
+      else if (k === "vth") { S.vth = el.value / 100; out("vth", `${el.value} % of peak`); }
+      else if (k === "wth") { S.wth = el.value / 10; out("wth", `${S.wth.toFixed(1)} Pa/s`); }
+      else if (k === "rth") { S.rth = +el.value; out("rth", `${el.value} %`); out("rh", el.value); }
+      else if (k === "pspd") { S.pspd = +el.value; out("pspd", `×${el.value}`); }
+      floor.visible = S.show.floor; parts.visible = S.show.parts; stream.visible = plane.visible = S.show.stream;
+      S.built = ""; uniforms(); S.dirty = true;
+    });
+    function setStyle(v) {
+      S.style = v; const structure = v === "structure";
+      S.show.col = structure; q('[data-k="col"]').checked = structure;
+      S.show.stream = structure; q('[data-k="stream"]').checked = structure; stream.visible = plane.visible = structure;
+      strMat.opacity = structure ? 0.72 : 0.45;
+      S.rth = structure ? 90 : 85; q('[data-k="rth"]').value = S.rth; out("rth", `${S.rth} %`); out("rh", S.rth);
+    }
+    function levelOutputs() { out("kb", `${S.hdr.levels[S.kb]} hPa`); out("kt", `${S.hdr.levels[S.kt]} hPa`); }
+    function fillStreamLevels() {
+      const sel = q('[data-k="slev"]'), cur = S.slev; sel.innerHTML = "";
+      for (let k = S.kb; k <= S.kt; k++) sel.append(new Option(`${S.hdr.levels[k]} hPa`, k));
+      S.slev = Math.min(S.kt, Math.max(S.kb, cur)); sel.value = S.slev;
+    }
+
+    // ---- loop
+    let raf = 0, last = 0, visible = true;
+    new IntersectionObserver((es) => { visible = es[es.length - 1].isIntersecting; if (visible && S.active) kick(); }).observe(host);
+    function size() { const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return false;
+      const c = renderer.getSize(new T.Vector2()); if (c.x !== w || c.y !== h) { renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); S.dirty = true; } return true; }
+    function frameFn(now) {
+      raf = 0; if (!S.active || !visible || !S.hdr || document.hidden) return;
+      const dt = Math.min(0.1, last ? (now - last) / 1000 : 0.016); last = now;
+      if (!size()) { kick(); return; }
+      if (S.spin) { orbit.az += dt * 0.25; placeCam(); }
+      const key = `${S.s0}|${S.s1}|${S.mix.toFixed(2)}|${S.kb}|${S.kt}|${S.slev}`;
+      if (key !== S.built && now - S.lastBuild > (LITE ? 220 : 120)) { S.built = key; S.lastBuild = now; buildFloor(); buildStream(); }
+      if (S.flow && S.show.parts) { stepParticles(dt); S.dirty = true; }
+      if (vol && S.style === "clouds" && S.flow) { volMat.uniforms.time.value += dt; S.dirty = true; }
+      if (S.dirty) { renderer.render(scene, cam); S.dirty = false; }
+      kick();
+    }
+    const kick = () => { if (!raf) raf = requestAnimationFrame(frameFn); };
+    new ResizeObserver(() => { S.dirty = true; kick(); }).observe(host);
+    document.addEventListener("visibilitychange", () => { last = 0; kick(); });
+
+    // ---- public
+    const api = {
+      async load(url) {
+        if (api.url === url && S.hdr) return true;
+        api.url = url; S.hdr = null; q(".s3d-msg").hidden = false; q(".s3d-msg").textContent = "Loading the 3D structure…";
+        try {
+          const r = await fetch(url); if (!r.ok) throw new Error(r.status);
+          const hdr = parse(await r.arrayBuffer()); if (api.url !== url) return false;
+          S.hdr = hdr; G.hz = 1; G.hx = Math.cos(hdr.centres[hdr.centres.length - 1][0] * Math.PI / 180);
+          const nz = hdr.nz;
+          if (vol) { volMat.uniforms.lnTop.value = hdr.lnTop; volMat.uniforms.pBot.value = hdr.levels[0]; volMat.uniforms.pSpan.value = hdr.levels[0] - hdr.levels[nz - 1]; volMat.uniforms.half_.value.set(G.hx, G.hz); }
+          for (const k of ["kb", "kt"]) q(`[data-k="${k}"]`).max = nz - 1;
+          S.kb = 0; S.kt = nz - 1; q('[data-k="kb"]').value = 0; q('[data-k="kt"]').value = nz - 1;
+          S.slev = Math.max(0, hdr.levels.indexOf(850)); levelOutputs(); fillStreamLevels();
+          out("vth", `${Math.round(S.vth * 100)} % of peak`); out("wth", `${S.wth.toFixed(1)} Pa/s`); out("rth", `${S.rth} %`); out("pspd", `×${S.pspd}`);
+          q(".s3d-msg").hidden = true; stream.visible = plane.visible = S.show.stream; floor.visible = S.show.floor; parts.visible = S.show.parts; layout(); applyTime();
+          for (let i = 0; i < NP; i++) { spawn(i); P.age[i] = Math.random() * P.life[i]; }
+          placeCam(); kick(); return true;
+        } catch (e) {
+          q(".s3d-msg").textContent = "The 3D structure for this storm could not be loaded."; return false;
+        }
+      },
+      setTime(ms) { S.ms = ms; applyTime(); kick(); },
+      setActive(on) { S.active = !!on; last = 0; if (on) { S.dirty = true; kick(); } },
+      range() { return S.hdr ? [S.hdr.t[0], S.hdr.t[S.hdr.t.length - 1]] : null; },
+      get ready() { return !!S.hdr; },
+      supported: true, webgl2: gl2,
+    };
+    placeCam();
+    return api;
+  }
+  window.Storm3D = { create };
+})();

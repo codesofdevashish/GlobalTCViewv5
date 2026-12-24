@@ -103,6 +103,17 @@
   let PINS = []; try { PINS = JSON.parse(localStorage.getItem("tc-pins") || "[]"); } catch (e) { PINS = []; }
   const savePins = () => { try { localStorage.setItem("tc-pins", JSON.stringify(PINS)); } catch (e) { /* storage unavailable */ } };
   const video = $("#v-video");
+  let S3D = null, FLOWMODE = "3d";                        // interactive 3D structure (storm3d.js) or the rendered video
+  const s3dHost = $("#s3d");
+  const use3D = () => !!(SEL && SEL.cube && FLOWMODE === "3d" && window.Storm3D && (S3D || (S3D = window.Storm3D.create(s3dHost))));
+  function flowView() {
+    const on = use3D(), fm = $("#flow-mode");
+    s3dHost.hidden = !on; video.hidden = on;
+    if (fm) { fm.hidden = !(SEL && SEL.cube && window.Storm3D); fm.textContent = on ? "Show the rendered video" : "Show the interactive 3D view"; }
+    if (on && STAGE === "flow") S3D.load(SEL.cube).then(() => { if (STAGE === "flow" && use3D()) S3D.setTime(T); });
+    if (S3D) S3D.setActive(on && STAGE === "flow");
+    if (on) video.pause();
+  }
 
   // ------------------------------------------------------------------ profile
   // (the site name in the header stays "GlobalTCView")
@@ -761,7 +772,8 @@
     set("#t-note", latest ? "latest advisory" : `${Math.round((SEL._t1 - T) / H)} h before the latest advisory`);
     if (EARTH) EARTH.setTime(latest && SEL.status === "active" ? null : T);
     timelineTime(); inspectorTime(); mapTime(); impactTime();
-    if (STAGE === "flow") {
+    if (STAGE === "flow" && use3D()) { set("#flow-note", ""); if (S3D.ready) S3D.setTime(T); }
+    else if (STAGE === "flow") {
       const inside = inWindow(SEL, T);
       set("#flow-note", inside ? "" : `The 3D video covers ${fmt(SEL._ws, false)} to ${fmt(SEL._we)}. Move the timeline into that period.`);
       if (src !== "video" && !isNaN(SEL._ws) && video.readyState >= 1) seekVideo(SEL, video, T);
@@ -772,16 +784,17 @@
 
   // ---- playback: the video drives time inside its window, a clock drives it elsewhere
   const PL = { on: false, last: 0 };
-  const rateHps = () => (SEL ? SEL._fps / SEL._fph : 15) * +$("#t-speed").value;     // hours of storm time per second
+  const rateHps = () => (STAGE === "flow" && use3D() ? 3 : SEL ? SEL._fps / SEL._fph : 15) * +$("#t-speed").value;     // hours of storm time per second (3 in the 3D view)
   function play() {
-    if (!SEL) return; if (T >= SEL._t1 - H / 4) setTime(STAGE === "flow" && !isNaN(SEL._ws) ? SEL._ws : SEL._t0);
+    if (!SEL) return;
+    if (T >= SEL._t1 - H / 4) { const r = STAGE === "flow" && use3D() && S3D.range(); setTime(r ? r[0] : STAGE === "flow" && !isNaN(SEL._ws) ? SEL._ws : SEL._t0); }
     PL.on = true; PL.last = 0; $("#t-play").textContent = "❚❚"; $("#t-play").setAttribute("aria-label", "Pause"); requestAnimationFrame(loop);
   }
   function pause() { PL.on = false; video.pause(); $("#t-play").textContent = "▶"; $("#t-play").setAttribute("aria-label", "Play"); }
   function loop(now) {
     if (!PL.on || !SEL) return;
     const dt = Math.min(0.25, (now - (PL.last || now)) / 1000); PL.last = now;
-    if (STAGE === "flow" && inWindow(SEL, T) && T < SEL._we - H / 4) {
+    if (STAGE === "flow" && !use3D() && inWindow(SEL, T) && T < SEL._we - H / 4) {
       if (video.paused) { seekVideo(SEL, video, T); video.playbackRate = +$("#t-speed").value; video.play().catch(() => {}); }
       if (video.readyState >= 2 && !video.seeking && !video.paused) setTime(vTime(SEL, video), "video");   // otherwise wait for buffering
     } else {
@@ -797,6 +810,7 @@
   $("#t-latest").addEventListener("click", () => { pause(); if (SEL) setTime(SEL._t1); });
   $("#t-speed").addEventListener("change", () => { video.playbackRate = +$("#t-speed").value; });
   video.addEventListener("loadedmetadata", () => { if (STAGE === "flow" && SEL) seekVideo(SEL, video, T); });
+  $("#flow-mode").addEventListener("click", () => { FLOWMODE = FLOWMODE === "3d" ? "video" : "3d"; pause(); flowView(); if (SEL) setTime(T); });
 
   // ================================================================== STAGE TABS
   function setStage(name) {
@@ -805,6 +819,7 @@
     for (const b of $$(".stage-tabs button")) b.setAttribute("aria-selected", String(b.dataset.stage === name));
     for (const p of ["globe", "flow", "map", "compare", "impact"]) $(`#pane-${p}`).hidden = p !== name;
     if (name !== "flow") video.pause();
+    flowView();
     if (name !== "compare") { $("#cmp-va").pause(); $("#cmp-vb").pause(); }
     if (name === "map") { M.s = null; drawMap(); }
     if (name === "compare") setupCompare(true);
@@ -821,6 +836,7 @@
     video.poster = s.poster; video.src = s.video; video.load(); video.playbackRate = +$("#t-speed").value;
     globeStorms(); fillInspector(); loadEnv(s); loadImpact(s); loadExtras(s); drawTimeline(); drawSide();
     M.s = null; if (STAGE === "map") drawMap();
+    flowView();
     const t = keep ? T : s._t1; setTime(t);
     if (EARTH) { const p = at(s, t); if (p) EARTH.focus(p.lat, p.lon, opts.instant ? 1 : 1300); }
     const gi = $("#guide-img"); if (gi && !gi.getAttribute("src")) gi.src = s.poster;

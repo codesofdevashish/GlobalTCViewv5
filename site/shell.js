@@ -99,9 +99,13 @@
   function glance() {
     const ul = $("#t-glance"); if (!ul) return; ul.textContent = "";
     const named = ACTIVE.filter((x) => !x.invest), top = named.slice().sort((a, b) => b.vmax_kt - a.vmax_kt)[0], c = (CLIMO && CLIMO.climate) || {};
-    const item = (k, v, cls = "") => ul.append(el("li", { class: cls }, [el("span", { text: k }), el("b", { text: v })]));
-    item(t("gl.storms"), String(named.length)); if (top) item(t("gl.strongest"), `${top.name}, ${Math.round(top.vmax_kt * KMH)} ${t("unit.kmh")}`, "wide");
-    if (c.enso) item("ENSO", `${c.enso.phase} (${c.enso.value > 0 ? "+" : ""}${c.enso.value})`); if (c.mjo) item("MJO", c.mjo.active ? t("gl.phase", { n: c.mjo.phase }) : t("gl.weak"));
+    const IC = { storm: '<path d="M12 12a2 2 0 1 0 0-.01"/><path d="M12 4a8 8 0 0 1 7.5 5.2M12 20a8 8 0 0 1-7.5-5.2M20 12a8 8 0 0 1-5.2 7.5M4 12a8 8 0 0 1 5.2-7.5"/>',
+      wind: '<path d="M3 8h11a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h8"/>', enso: '<path d="M2 12c2.5-4 5-4 7.5 0s5 4 7.5 0 3.5-3 5-2"/><path d="M2 18h20"/>',
+      mjo: '<path d="M7 18a4 4 0 0 1-.6-8A5.5 5.5 0 0 1 17 8.5 4.5 4.5 0 0 1 17.5 18z"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>' };
+    const item = (ic, k, v, cls = "") => { const i = el("i", { class: "gl-ic", "aria-hidden": "true" }); i.innerHTML = `<svg viewBox="0 0 24 24">${IC[ic]}</svg>`;
+      ul.append(el("li", { class: cls }, [i, el("span", { text: k }), el("b", { text: v })])); };
+    item("storm", t("gl.storms"), String(named.length)); if (top) item("wind", t("gl.strongest"), `${top.name}, ${Math.round(top.vmax_kt * KMH)} ${t("unit.kmh")}`, "wide");
+    if (c.enso) item("enso", "ENSO", `${c.enso.phase} (${c.enso.value > 0 ? "+" : ""}${c.enso.value})`); if (c.mjo) item("mjo", "MJO", c.mjo.active ? t("gl.phase", { n: c.mjo.phase }) : t("gl.weak"));
   }
   // the hero's background: yesterday's NASA VIIRS true-colour view of the strongest storm (GIBS WMS, free, no key)
   function heroSat() {
@@ -380,8 +384,16 @@
     monsoon: "view=2d&flow=wind&layer=vort&level=500&mid=1&lon=85&lat=20&z=1.5", itf: "view=2d&flow=currents&layer=sss&lon=120&lat=-5&z=3", aod: "view=2d&flow=wind&layer=none&aod=1&lon=60&lat=22&z=1.15",
     heat: "view=2d&flow=wind&layer=tw&level=1000&heat=1&lon=78&lat=22&z=1.5",
     waves: "view=2d&flow=wind&layer=mjo&level=850&lon=110&lat=0&z=1.1",
-    con: "view=2d&flow=wind&layer=cw&level=200&lon=-30&lat=48&z=1.3" };
+    con: "view=2d&flow=wind&layer=cw&level=200&lon=-30&lat=48&z=1.3",
+    wind: "view=2d&flow=wind&layer=speed&level=850&lon=80&lat=12&z=1.1", cur: "view=2d&flow=currents&layer=curspd&lon=-55&lat=32&z=1.4",
+    sea: "view=2d&flow=waves&layer=hs&lon=60&lat=-35&z=1.1" };
   $$("[data-scene]").forEach((b) => b.addEventListener("click", () => { location.hash = `#map?${SCENES[b.dataset.scene]}`; }));
+  $$(".today [data-href]").forEach((b) => b.addEventListener("click", () => { location.hash = b.dataset.href; }));
+  // front-page cards that open a particular Storm analysis tab (impacts, ensemble track map) once that view is showing
+  $$(".feat[data-stage]").forEach((a) => a.addEventListener("click", () => {
+    let n = 0; const go = () => { const tb = document.querySelector(`button[role="tab"][data-stage="${a.dataset.stage}"]`);
+      if (tb && !tb.hidden && tb.offsetParent) tb.click(); else if (++n < 40) setTimeout(go, 150); };
+    setTimeout(go, 200); }));
   // phones: the layers panel opens from a button
   $("#ly-toggle").addEventListener("click", () => { const p = $("#layers-panel"), open = !p.classList.contains("open"); p.classList.toggle("open", open); $("#ly-toggle").setAttribute("aria-expanded", String(open)); });
   $("#ly-labels").addEventListener("change", (e) => both((m) => m.set("labels", e.target.checked)));
