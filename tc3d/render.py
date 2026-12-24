@@ -71,6 +71,8 @@ def _lon_norm(lon):
 GFS_VARS   = ["UGRD", "VGRD", "VVEL", "ABSV"]   # u, v, omega (Pa/s), absolute vorticity
 ENV_VARS   = ["RH", "TMP", "LAND"]             # environment: humidity, surface (sea) temperature, land mask
 ENV_LEVELS = [200]                              # 200 hPa winds for 850-200 hPa deep-layer shear
+CUBE_LEVELS = [1000, 950, 900, 850, 800, 750, 700, 650, 600, 550, 500, 450, 400, 350, 300, 250, 200]   # interactive 3D view
+CUBE_VARS  = ["UGRD", "VGRD", "VVEL", "RH"]     # what the interactive view needs at every height
 NOMADS_FLT = "https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_0p25.pl"
 NOMADS_PUB = "https://nomads.ncep.noaa.gov/pub/data/nccf/com/gfs/prod"
 AWS_PUB    = "https://noaa-gfs-bdp-pds.s3.amazonaws.com"
@@ -97,7 +99,7 @@ def _fetch_nomads(cyc, fh, out, sess):
            "leftlon": (lo0 - 1) % 360, "rightlon": (lo1 + 1) % 360}
     for v in GFS_VARS + ENV_VARS:
         prm[f"var_{v}"] = "on"
-    for p in list(CFG["levels"]) + ENV_LEVELS:
+    for p in sorted(set(CFG["levels"]) | set(ENV_LEVELS) | set(CUBE_LEVELS)):
         prm[f"lev_{p}_mb"] = "on"
     prm["lev_surface"] = "on"
     r = sess.get(NOMADS_FLT, params=prm, timeout=120)
@@ -114,6 +116,7 @@ def _fetch_aws(cyc, fh, out, sess):
     lines = [l.split(":") for l in r.text.strip().splitlines()]
     want = {(v, f"{p} mb") for v in GFS_VARS + ["RH"] for p in CFG["levels"]}
     want |= {("UGRD", "200 mb"), ("VGRD", "200 mb"), ("TMP", "surface"), ("LAND", "surface")}
+    want |= {(v, f"{p} mb") for v in CUBE_VARS for p in CUBE_LEVELS}
     chunks = []
     for i, l in enumerate(lines):
         if (l[3], l[4]) in want:
@@ -136,7 +139,12 @@ def _read_grib(path):
     for d in cfgrib.open_datasets(path, backend_kwargs={"indexpath": ""}):
         if "isobaricInhPa" in d.coords and d["isobaricInhPa"].ndim == 1:
             d = crop(d.rename({"isobaricInhPa": "pressure_level"}))
-            for name in d.data_vars: iso.setdefault(name, d[name])
+            for name in d.data_vars:                            # a variable split over several groups of heights: merge them
+                if name not in iso: iso[name] = d[name]; continue
+                extra = [p_ for p_ in d.pressure_level.values if p_ not in iso[name].pressure_level.values]
+                if extra:
+                    try: iso[name] = xr.concat([iso[name], d[name].sel(pressure_level=extra)], "pressure_level", coords="minimal", compat="override").sortby("pressure_level")
+                    except Exception: pass
         elif "isobaricInhPa" in d.coords:                       # a single pressure level (scalar coordinate)
             d = crop(d.expand_dims("isobaricInhPa").rename({"isobaricInhPa": "pressure_level"}))
             for name in d.data_vars:
@@ -150,10 +158,14 @@ def _read_grib(path):
     main = {k: lev(k, CFG["levels"]) for k in ("u", "v", "w", "absv", "r") if k in iso}
     for k in ("u", "v", "w", "absv"):
         if main.get(k) is None: raise RuntimeError(f"{path}: {k} missing on some of the 900-500 hPa levels")
+    allp = sorted(set(CFG["levels"]) | set(CUBE_LEVELS))          # extra heights for the interactive 3D view
+    have = [p_ for p_ in allp if all(p_ in iso[k].pressure_level.values for k in ("u", "v", "w"))]
+    full = {k: iso[k].sel(pressure_level=have) for k in ("u", "v", "w")}
+    if "r" in iso: full["r"] = iso["r"].reindex(pressure_level=have)
     f = 2 * 7.292e-5 * np.sin(np.deg2rad(main["u"].latitude))
-    out = xr.Dataset(dict(u=main["u"], v=main["v"], w=main["w"], vo=main["absv"] - f))
+    out = xr.Dataset(dict(u=full["u"], v=full["v"], w=full["w"], vo=(main["absv"] - f).reindex(pressure_level=have)))
     nan3 = xr.full_like(out["u"], np.nan); nan2 = nan3.isel(pressure_level=0, drop=True)
-    out["rh"] = main["r"] if main.get("r") is not None else nan3
+    out["rh"] = full["r"] if full.get("r") is not None else nan3
     for k, name in (("u200", "u"), ("v200", "v")):
         a = iso.get(name)
         out[k] = a.sel(pressure_level=200, drop=True) if a is not None and 200 in a.pressure_level.values else nan2
@@ -165,6 +177,16 @@ def _read_grib(path):
     out["sst"] = sst; out["land"] = land
     out = out.drop_vars([c for c in out.coords if c not in out.dims])
     return out.astype("float32")
+
+def _fit(d):
+    """Put one step on the current storm domain. Steps kept from earlier days may cover a smaller domain (the domain grows
+    as the track does); the missing part is filled with NaN. It lies far from where the storm was at that time."""
+    la = np.round(np.arange(np.ceil(CFG["lat_range"][0] * 4), np.floor(CFG["lat_range"][1] * 4) + 1) / 4, 2)
+    lo = np.round(np.arange(np.ceil(CFG["lon_range"][0] * 4), np.floor(CFG["lon_range"][1] * 4) + 1) / 4, 2)
+    d = d.assign_coords(latitude=np.round(d.latitude.values * 4) / 4, longitude=np.round(_lon_norm(d.longitude.values) * 4) / 4)
+    d = d.sortby("latitude").sortby("longitude")
+    d = d.isel(latitude=~d.indexes["latitude"].duplicated(), longitude=~d.indexes["longitude"].duplicated())
+    return d.reindex(latitude=la, longitude=lo).astype("float32")
 
 def download_gfs(out=None, cache=None, step_h=3):
     """Analyses (f000) + 3-h forecasts (f003) of each 6-hourly cycle give 3-hourly
@@ -188,8 +210,19 @@ def download_gfs(out=None, cache=None, step_h=3):
     print("latest available GFS cycle:", latest)
 
     fields, flags = [], []
+    stepc = CFG.get("step_cache")                      # processed analysis steps kept between days (whole-life videos)
+    if stepc: os.makedirs(stepc, exist_ok=True)
+    grid = None
     for t in targets:
         cyc = t.floor("6h"); fh = int((t - cyc) / pd.Timedelta("1h")); fc = 0.0
+        sc = os.path.join(stepc, f"s_{t:%Y%m%d%H}.nc") if stepc else None
+        if sc and os.path.exists(sc) and cyc <= latest:
+            try:
+                d = _fit(xr.load_dataset(sc))
+                fields.append(d.expand_dims(time=[t])); flags.append(0.0)
+                print(f"  {t:%d-%b %H:%M}  <- kept from an earlier day"); continue
+            except Exception as e:
+                print(f"  {t:%d-%b %H:%M}  kept step unreadable ({e}), downloading again")
         if cyc > latest or (fh > 0 and not _cycle_available(cyc, fh, sess)):
             if not CFG.get("allow_forecast", False):
                 continue
@@ -207,12 +240,26 @@ def download_gfs(out=None, cache=None, step_h=3):
                 print(f"  {t}: download failed, skipping"); continue
             _time.sleep(1.0)                        # be polite to NOMADS
         print(f"  {t:%d-%b %H:%M}  <- cycle {cyc:%Y%m%d %H}z f{fh:03d}{'  (forecast)' if fc else ''}")
-        fields.append(_read_grib(fn).expand_dims(time=[t])); flags.append(fc)
+        d = _read_grib(fn)
+        if sc and not fc:                               # analyses never change: keep them, compressed, for later days
+            try:
+                enc = {k: dict(zlib=True, complevel=4, least_significant_digit=(6 if k == "vo" else 2)) for k in d.data_vars}
+                d.to_netcdf(sc + ".tmp", encoding=enc); os.replace(sc + ".tmp", sc)
+            except Exception as e:
+                print(f"  could not keep {t}: {e}")
+        if stepc:
+            try: os.remove(fn)                          # the GRIB itself is not needed again
+            except OSError: pass
+        fields.append(_fit(d).expand_dims(time=[t])); flags.append(fc)
 
     if len(fields) < 2:
         raise RuntimeError("not enough GFS fields downloaded")
     ds = xr.concat(fields, "time")
     ds["is_fcst"] = ("time", np.array(flags, "float32"))
+    if CFG.get("cube_src"):                         # 3-hourly, every height: source of the interactive 3D view
+        try: ds[["u", "v", "w", "rh", "sst", "land", "is_fcst"]].to_netcdf(CFG["cube_src"])
+        except Exception as e: print(f"  3D view source not saved: {e}")
+    ds = ds.sel(pressure_level=[p_ for p_ in ds.pressure_level.values if min(CFG["levels"]) <= p_ <= max(CFG["levels"])])
     hourly = pd.date_range(ds.time.values[0], ds.time.values[-1], freq="1h")
     ds = ds.interp(time=hourly)                     # 3-hourly -> hourly for smooth frames
     ds.attrs["source"] = "NCEP GFS 0.25 deg (analysis + 3-h forecasts)"
