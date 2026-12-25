@@ -12,7 +12,11 @@
   const GH = {                                        // Hindi for the guide's main questions and answers
     now: "अभी क्या हो रहा है?", town: "क्या मेरे शहर की ओर चक्रवात आ रहा है?", form: "चक्रवात कैसे बनता है?", cells: "हैडली, फ़ेरल और ध्रुवीय कोशिकाएँ क्या हैं?",
     enso: "अभी एल नीनो है या ला नीना?", gyre: "समुद्री गायर क्या हैं?", map: "लाइव मानचित्र कैसे इस्तेमाल करें?", tour: "साइट का दौरा करें",
+    eye: "चक्रवात की आँख क्या है?", walker: "वॉकर परिसंचरण क्या है?", iod: "हिंद महासागर द्विध्रुव क्या है?", mjo: "MJO क्या है?", shear: "पवन अपरूपण क्या है?",
+    ri: "तीव्र सघनता क्या है?", waves: "आज लहरें कितनी ऊँची हैं?", surge: "तूफ़ानी लहर क्या है?", scale: "चक्रवातों का वर्गीकरण कैसे होता है?", data: "डेटा कहाँ से आता है?",
   };
+  const GROUP_OF = { now: "today", town: "today", form: "sci", eye: "sci", cells: "sci", walker: "sci", enso: "sci", iod: "sci", mjo: "sci", gyre: "map", shear: "sci",
+    ri: "sci", waves: "map", surge: "sci", scale: "sci", map: "map", data: "about", tour: "use" };
   const kmh = (kt) => Math.round(kt * 1.852);
 
   // ---------------------------------------------------------------- what the guide knows
@@ -27,7 +31,7 @@
     "antarctic circumpolar": ["The Antarctic Circumpolar Current", "The largest current on Earth, flowing eastward all the way round Antarctica and linking the Atlantic, Indian and Pacific oceans.", 0, -55],
   };
   const TOPICS = [
-    { id: "now", q: "What's happening now?", keys: ["now", "today", "current", "active", "storm", "cyclone right", "happening", "news"], a: () => {
+    { id: "now", q: "What's happening now?", keys: ["now", "today", "active", "right now", "toofan", "tufan", "abhi", "cyclone right", "happening", "news", "any storm", "storms today", "अभी"], a: () => {
       const A = (D().ACTIVE || []).slice().sort((a, b) => b.vmax_kt - a.vmax_kt);
       if (!A.length) return { text: HI() ? "इस समय कहीं भी कोई उष्णकटिबंधीय चक्रवात सक्रिय नहीं है। आप लाइव मानचित्र पर आज की हवाएँ और महासागर देख सकते हैं।" : "No tropical cyclones are active anywhere right now. You can still explore today's winds and oceans on the live map.", acts: [[HI() ? "लाइव मानचित्र खोलें" : "Open the live map", () => S().show("map")]] };
       if (HI()) return { text: `${A.length === 1 ? "एक तूफ़ान सक्रिय है।" : `${A.length} तूफ़ान सक्रिय हैं।`} ` + A.slice(0, 4).map((s) => `${s.name}: ${S().className ? S().className(s, s.vmax_kt) : ""}, ${kmh(s.vmax_kt)} किमी/घंटा की हवाएँ, ${S().where ? S().where(s) : s.basin_name}।`).join(" "),
@@ -41,7 +45,7 @@
       acts: [["मेरा शहर जाँचें", () => { S().show("today"); setTimeout(() => { const c = $("#city"); if (c) { c.scrollIntoView({ behavior: "smooth", block: "center" }); c.focus({ preventScroll: true }); } }, 80); }]] }) : ({
       text: "Use the town check on the Today page: choose your town or share your location, and it tells you how close any storm may come in the next five days, with the official agency to follow. Your place stays on your device.",
       acts: [["Check my town", () => { S().show("today"); setTimeout(() => { const c = $("#city"); if (c) { c.scrollIntoView({ behavior: "smooth", block: "center" }); c.focus({ preventScroll: true }); } }, 80); }]] }) },
-    { id: "form", q: "How does a cyclone form?", keys: ["form", "formation", "made", "born", "ingredient", "need", "why do cyclones", "how do cyclones", "बनता", "बनते"], a: () => HI() ? ({
+    { id: "form", q: "How does a cyclone form?", keys: ["form", "formation", "born", "ingredient", "cyclones form", "cyclone form", "banta", "bante", "banti", "बनता", "बनते"], a: () => HI() ? ({
       text: "चक्रवात को चार चीज़ें एक साथ चाहिए: ऊर्जा के लिए गर्म समुद्र (लगभग 26.5 °C या अधिक), गहरी परत तक नम हवा, कमज़ोर पवन अपरूपण ताकि तूफ़ान बिखरे नहीं, और भूमध्य रेखा से दूर घूमती हुई शुरुआत। गर्म नम हवा गरज वाले बादलों में ऊपर उठती है, दबाव गिरता है, हवाएँ तेज़ होती हैं और और नम हवा अंदर खींचती हैं।",
       acts: [["सामग्री वाला खेल खेलें", () => S().goto("game")], ["मानचित्र पर गर्म समुद्र दिखाएँ", () => S().goto("sst")]] }) : ({
       text: "A cyclone needs four things together: warm sea (about 26.5 °C or more) to fuel it, moist air through a deep layer, weak vertical wind shear so the storm is not torn apart, and a spinning start away from the equator. Warm moist air rises in thunderstorms, pressure falls, winds speed up and draw in more moist air.",
@@ -76,7 +80,7 @@
     { id: "shear", q: "What is wind shear?", keys: ["shear"], a: () => ({
       text: "Vertical wind shear is how much the wind changes between the lower and upper atmosphere. Strong shear tilts a storm and blows its top away from its base, so it weakens; under about 10 m/s, storms can strengthen.",
       acts: [["Show shear on the map", async () => { S().show("map"); await S().initMap(); S().setScalar("shear"); }]] }) },
-    { id: "ri", q: "What is rapid intensification?", keys: ["rapid", "intensif", "ri ", "strengthen quickly", "suddenly"], a: () => ({
+    { id: "ri", q: "What is rapid intensification?", keys: ["rapid", "intensif", "ri", "rapid intensification", "strengthen quickly", "suddenly", "explosive", "interrupted"], a: () => ({
       text: "Rapid intensification is when a storm's winds increase by 30 kt (about 55 km/h) or more in 24 hours. Most of the strongest cyclones go through it, and it is one of the hardest things to forecast. Storm analysis shows an experimental RI chance for each active storm.",
       acts: [["Open storm analysis", () => S().show("analysis")]] }) },
     { id: "waves", q: "How big are the waves today?", keys: ["wave", "sea state", "fisher", "boat", "rough sea"], a: () => ({
@@ -88,41 +92,123 @@
     { id: "scale", q: "How are cyclones classified?", keys: ["category", "class", "scale", "severe", "imd", "saffir", "strong is"], a: () => ({
       text: "In the North Indian Ocean, IMD classes run from Depression (31–61 km/h) through Cyclonic Storm (62–88 km/h), Severe, Very Severe and Extremely Severe, to Super Cyclonic Storm (222 km/h or more). Elsewhere the Saffir–Simpson scale goes from category 1 (119 km/h) to category 5 (252 km/h or more).",
       acts: [["See the full table", () => { S().show("learn"); setTimeout(() => $("#l-scale").scrollIntoView({ behavior: "smooth" }), 60); }]] }) },
-    { id: "map", q: "How do I use the live map?", keys: ["use the map", "map", "layer", "slider", "3d", "flat", "how do i", "मानचित्र"], a: () => HI() ? ({
+    { id: "map", q: "How do I use the live map?", keys: ["use the map", "live map", "map", "slider", "मानचित्र"], a: () => HI() ? ({
       text: "लाइव मानचित्र पर: पृथ्वी को घुमाने के लिए खींचें, ज़ूम के लिए स्क्रॉल करें या + और − दबाएँ। चुनें कि चलती रेखाएँ क्या दिखाएँ (हवा, लहरें या धाराएँ) और मानचित्र का रंग किससे हो। ऊँचाई स्लाइडर वायुमंडल में ऊपर-नीचे ले जाता है; समय स्लाइडर दो दिन पहले से पाँच दिन आगे तक। किसी भी जगह क्लिक करके वहाँ के मान पढ़ें।",
       acts: [["दौरा शुरू करें", () => tour()]] }) : ({
       text: "On the live map: drag to turn the Earth, scroll or use + and − to zoom. Choose what the moving lines show (wind, waves or currents) and what colours the map. The height slider moves through the atmosphere; the time slider goes from two days ago to five days ahead. Click anywhere to read the values there.",
       acts: [["Take the tour", () => tour()]] }) },
-    { id: "data", q: "Where does the data come from?", keys: ["data", "source", "accurate", "reliable", "official", "who made"], a: () => ({
+    { id: "data", q: "Where does the data come from?", keys: ["data", "source", "where does the data", "data come"], a: () => ({
       text: "Weather, waves and currents come from NOAA's GFS, WaveWatch III and RTOFS models; storm positions from official advisories (TCVitals); history from IBTrACS; imagery from NASA. It is a research site by Devashish Prakash Singh (Department of Climate Change, IIT Hyderabad), not an official warning service: always follow your national weather service.", acts: [] }) },
     { id: "tour", q: "Take the tour", keys: ["tour", "show me around", "help", "start", "guide me", "दौरा", "मदद"], a: () => ({ text: HI() ? "यह रहा साइट का छोटा दौरा।" : "Here is a quick tour of the site.", acts: [[HI() ? "दौरा शुरू करें" : "Start the tour", () => tour()]] }) },
   ];
   for (const [k, c] of Object.entries(CURRENTS)) TOPICS.push({ id: `cur-${k}`, keys: [k, c[0].toLowerCase()], a: () => ({ text: `${c[0]}: ${c[1]}`,
     acts: [["Show it on the map", async () => { S().show("map"); await S().initMap(); await S().overlay("ocean"); await S().flow("currents"); S().focus(c[2], c[3], 2.2); }]] }) });
 
+  // ---------------------------------------------------------------- the knowledge base (guidekb.js) and its actions
+  const KB = window.GUIDE_KB || { groups: {}, topics: [] };
+  const GROUPS = Object.assign({ use: ["Using the site", "साइट का उपयोग"] }, KB.groups);
+  const scrollTo = (id) => setTimeout(() => { const e = document.getElementById(id); if (!e) return; e.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName)) e.focus({ preventScroll: true }); }, 120);
+  const VIEW_NAME = { today: ["Open Today", "आज खोलें"], map: ["Open the live map", "लाइव मानचित्र खोलें"], analysis: ["Open Storm analysis", "तूफ़ान विश्लेषण खोलें"],
+    learn: ["Open Learn", "सीखें खोलें"], about: ["Open About", "परिचय खोलें"] };
+  const STAGE_NAME = { flow: ["Open the 3D view", "3D दृश्य खोलें"], map: ["Open the track map", "ट्रैक मानचित्र खोलें"], compare: ["Open Compare", "तुलना खोलें"],
+    impact: ["Open Impact", "प्रभाव खोलें"], globe: ["Open the storm globe", "तूफ़ान ग्लोब खोलें"] };
+  function action(spec) {
+    if (!spec) return null; const [kind, arg = ""] = spec.split(/:(.*)/s), L = (pair) => pair[HI() ? 1 : 0];
+    if (kind === "map") return [L(["Show it on the map", "मानचित्र पर दिखाएँ"]), () => { close(); location.hash = `#map?${arg}`; }];
+    if (kind === "view") { const [v, st] = arg.split("/");
+      return [L(st ? STAGE_NAME[st] || VIEW_NAME[v] : VIEW_NAME[v] || VIEW_NAME.today), () => { close(); S().show(v);
+        if (st) setTimeout(() => { const b = document.querySelector(`button[role="tab"][data-stage="${st}"]`); if (b) b.click(); }, 150); }]; }
+    if (kind === "learn") return [L(["Read the lesson", "पाठ पढ़ें"]), () => { close(); S().show("learn"); scrollTo(arg); }];
+    if (kind === "about") return [L(["Open About", "परिचय खोलें"]), () => { close(); S().show("about"); scrollTo(arg); }];
+    if (kind === "today") return [L(["Take me there", "वहाँ ले चलें"]), () => { close(); S().show("today"); scrollTo(arg); }];
+    if (kind === "drawer") return [L(["Open it", "खोलें"]), () => { close(); const b = document.querySelector(`[data-open="${arg}"]`); if (b) b.click(); }];
+    if (kind === "settings") return [L(["Open Settings", "सेटिंग खोलें"]), () => { close(); const b = $("#settings-btn"); if (b) b.click(); }];
+    if (kind === "install") return [L(["Install the app", "ऐप इंस्टॉल करें"]), () => { close(); const b = $("#get-app"); if (b && !b.hidden) b.click(); else location.search = "?install"; }];
+    if (kind === "tour") return [L(["Start the tour", "दौरा शुरू करें"]), () => tour()];
+    return null;
+  }
+  for (const [id, grp, q, qhi, keys, en, hi, act] of KB.topics) {
+    if (TOPICS.some((x) => x.id === id)) continue;
+    TOPICS.push({ id, group: grp, q, qhi, keys: keys.split(",").map((k) => k.trim().toLowerCase()).filter(Boolean),
+      a: () => { const a = action(act); return { text: HI() ? hi : en, acts: a ? [a] : [] }; } });
+  }
+  for (const tp of TOPICS) {
+    if (!tp.group) tp.group = GROUP_OF[tp.id] || (tp.id.startsWith("cur-") ? "map" : "sci");
+    if (!tp.qhi && GH[tp.id]) tp.qhi = GH[tp.id];
+    // older topics matched any substring: keep that by turning their single words into prefixes
+    if (!tp.kb) { tp.kb = true; tp.keys = tp.keys.map((k) => { k = k.trim(); return !/[\s*]/.test(k) && /^[a-z]/.test(k) && k.length >= 4 && !KB.topics.some((x) => x[0] === tp.id) ? `${k}*` : k; }); }
+  }
+  const Q = (tp) => (HI() && tp.qhi) || tp.q;
+
+  // ---------------------------------------------------------------- matching: phrases, whole words and word starts
+  const STOP = new Set("a an the is are was were be am i me my we you your it its this that these those to of in on at for from by with and or not no do does did can could will would should shall may might what whats how why where when which who whom there here please tell show explain about mean means meaning get give want know see use using kya hai hain ka ki ke ko se me mein".split(" "));
+  const norm = (q) => ` ${q.toLowerCase().replace(/[’']/g, "").replace(/[^\p{L}\p{M}\p{N}*/.+-]+/gu, " ").replace(/\s+/g, " ").trim()} `;
+  function scoreTopic(tp, n, toks) {
+    let sc = 0;
+    for (const k of tp.keys) {
+      if (k.endsWith("*")) { const st = k.slice(0, -1); if (st.length >= 2 && toks.some((w) => w.startsWith(st))) sc += 2 + st.length / 3; continue; }
+      if (/\s/.test(k) || /[^\x00-\x7f]/.test(k)) { if (n.includes(` ${k} `) || (/[^\x00-\x7f]/.test(k) && n.includes(k))) sc += 3 + k.length / 3; continue; }
+      if (toks.includes(k)) sc += 2 + k.length / 3;
+      else if (k.length >= 4 && toks.some((w) => w.startsWith(k) && w.length - k.length <= 3)) sc += 1.5 + k.length / 4;     // plurals and endings
+      else if (toks.some((w) => w.length >= 5 && k.startsWith(w))) sc += 1;                                                // a word cut short
+    }
+    if (sc) { const qw = norm(Q(tp) + " " + tp.q).split(" "); for (const w of toks) if (w.length >= 4 && qw.includes(w)) sc += 0.5; }
+    return sc;
+  }
+  function rank(q) {
+    const n = norm(q), toks = n.trim().split(" ").filter((w) => w && !STOP.has(w));
+    return TOPICS.map((tp) => [tp, scoreTopic(tp, n, toks)]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]);
+  }
   function answer(q) {
-    const t = ` ${q.toLowerCase()} `; let best = null, score = 0;
-    for (const tp of TOPICS) { let sc = 0; for (const k of tp.keys) if (t.includes(k)) sc += k.length; if (sc > score) { score = sc; best = tp; } }
-    if (!best && HI()) return { text: "यह मुझे अभी नहीं पता। मैं आज के तूफ़ानों, आपके शहर, चक्रवात कैसे बनते हैं, परिसंचरण कोशिकाओं, एल नीनो, समुद्री धाराओं या मानचित्र के उपयोग के बारे में बता सकता हूँ।", acts: [] };
-    if (!best) return { text: "I don't know that one yet. I can tell you about today's storms, your town, how cyclones form, the circulation cells, El Niño, the ocean currents, waves, storm surge or how to use the map.", acts: [] };
-    return best.a();
+    const r = rank(q), best = r[0];
+    if (best && best[1] >= 2.5) {
+      const out = best[0].a(), seen = new Set([best[0].id]);
+      const rel = r.slice(1).filter((x) => x[1] >= 2 && x[0].q).map((x) => x[0]).slice(0, 3);
+      for (const tp of TOPICS) { if (rel.length >= 3) break; if (tp.group === best[0].group && tp.q && !seen.has(tp.id) && !rel.includes(tp)) rel.push(tp); }
+      return Object.assign(out, { related: rel.filter((tp) => !seen.has(tp.id)) });
+    }
+    const near = r.filter((x) => x[0].q).map((x) => x[0]).slice(0, 4);
+    return { text: HI() ? (near.length ? "मुझे ठीक से समझ नहीं आया। क्या आप इनमें से कुछ पूछना चाहते हैं?" : "यह मुझे अभी नहीं पता। नीचे सभी विषय देखें, या आसान शब्दों में फिर पूछें।")
+                        : (near.length ? "I'm not sure I understood. Did you mean one of these?" : "I don't know that one yet. Browse all the topics below, or try asking in other words."),
+      acts: [], related: near, browse: true };
   }
 
   // ---------------------------------------------------------------- the guide panel
   const panel = $("#guide"), log = $("#g-log"), fab = $("#guide-fab");
-  function say(who, text, acts = []) {
+  function say(who, text, acts = [], extra = {}) {
     const m = el("div", { class: `g-msg ${who}` }, [el("p", { text })]);
     if (acts.length) { const row = el("div", { class: "g-acts" }); for (const [label, fn] of acts) { const b = el("button", { type: "button", class: "btn ghost", text: label }); b.addEventListener("click", fn); row.append(b); } m.append(row); }
-    log.append(m); log.scrollTop = log.scrollHeight;
+    if ((extra.related || []).length || extra.browse) {
+      const row = el("div", { class: "g-rel" });
+      if ((extra.related || []).length) row.append(el("span", { class: "g-rel-h", text: extra.browse ? "" : (HI() ? "संबंधित:" : "Related:") }));
+      for (const tp of extra.related || []) { const b = el("button", { type: "button", class: "chip-l", text: Q(tp) }); b.addEventListener("click", () => pick(tp)); row.append(b); }
+      if (extra.browse) { const b = el("button", { type: "button", class: "chip-l g-browse-btn", text: HI() ? "सभी विषय देखें" : "Browse all topics" }); b.addEventListener("click", browse); row.append(b); }
+      m.append(row);
+    }
+    log.append(m); log.scrollTop = log.scrollHeight; return m;
+  }
+  function reply(r) { setTimeout(() => say("bot", r.text, r.acts, { related: r.related, browse: r.browse }), 180); }
+  function pick(tp) { say("me", Q(tp)); const r = tp.a(); const rel = TOPICS.filter((x) => x.group === tp.group && x.q && x.id !== tp.id).slice(0, 3); reply(Object.assign(r, { related: r.related || rel })); }
+  function browse() {
+    const m = el("div", { class: "g-msg bot g-browse" }, [el("p", { text: HI() ? "मैं इन सब के बारे में बता सकता हूँ। कोई विषय चुनें:" : "Here is everything I can help with. Pick a topic:" })]);
+    for (const [g, names] of Object.entries(GROUPS)) {
+      const list = TOPICS.filter((tp) => tp.group === g && tp.q); if (!list.length) continue;
+      const d = el("details", {}, [el("summary", { text: `${names[HI() ? 1 : 0]} (${list.length})` })]), row = el("div", { class: "g-rel" });
+      for (const tp of list) { const b = el("button", { type: "button", class: "chip-l", text: Q(tp) }); b.addEventListener("click", () => pick(tp)); row.append(b); }
+      d.append(row); m.append(d);
+    }
+    log.append(m); m.querySelector("details").open = true; log.scrollTop = log.scrollHeight;
   }
   function suggestions() {
     const box = $("#g-sugg"); box.textContent = "";
-    for (const id of ["now", "town", "form", "cells", "enso", "gyre", "map", "tour"]) {
-      const tp = TOPICS.find((x) => x.id === id), q = HI() ? GH[id] : tp.q; const b = el("button", { type: "button", class: "chip-l", text: q });
-      b.addEventListener("click", () => { say("me", q); const r = tp.a(); setTimeout(() => say("bot", r.text, r.acts), 180); }); box.append(b);
+    for (const id of ["now", "town", "install", "s3d", "record", "form", "layers", "ready"]) {
+      const tp = TOPICS.find((x) => x.id === id); if (!tp) continue; const b = el("button", { type: "button", class: "chip-l", text: Q(tp) });
+      b.addEventListener("click", () => pick(tp)); box.append(b);
     }
+    const b = el("button", { type: "button", class: "chip-l g-browse-btn", text: HI() ? "सभी विषय" : "All topics" }); b.addEventListener("click", browse); box.append(b);
   }
-  function ask(q) { say("me", q); const r = answer(q); setTimeout(() => say("bot", r.text, r.acts), 180); }
+  function ask(q) { say("me", q); reply(answer(q)); }
   function open() {
     panel.hidden = false; fab.setAttribute("aria-expanded", "true");
     if (!log.childElementCount) { say("bot", HI() ? "नमस्ते! मैं आपको साइट दिखा सकता हूँ और जो दिखता है उसे समझा सकता हूँ। कोई सवाल पूछें या नीचे से चुनें।" : "Hello! I can show you around and explain what you see. Ask a question or pick one below."); suggestions(); }

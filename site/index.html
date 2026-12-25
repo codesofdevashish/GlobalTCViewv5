@@ -146,13 +146,13 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
         <a class="btn ghost" href="#map" id="go-map" data-i18n="hero.map">Explore the live map</a>
         <button type="button" class="btn ghost" id="go-guide" data-i18n="hero.guide">Ask the guide</button>
       </div>
+      <section class="glance-strip" aria-labelledby="gl-h">
+        <h2 id="gl-h" class="sr" data-i18n="gl.h">Today at a glance</h2>
+        <ul class="glance" id="t-glance" aria-label="At a glance"></ul>
+      </section>
     </div>
     <figure class="hero-globe">
       <div id="t-globe" class="t-globe" role="img" aria-label="Live winds near the surface and today's storms"></div>
-      <aside class="glance-card" aria-labelledby="gl-h">
-        <h2 id="gl-h" data-i18n="gl.h">Today at a glance</h2>
-        <ul class="glance" id="t-glance" aria-label="At a glance"></ul>
-      </aside>
       <figcaption><b data-i18n="hero.live">Live winds right now</b> <span data-i18n="hero.cap">Near the surface. Drag to turn, select to open the live map.</span></figcaption>
     </figure>
     <p class="hero-credit" id="t-sat-cap"></p>
@@ -275,7 +275,7 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
 
   <section class="ab-block" aria-labelledby="ab-how"><h2 id="ab-how" data-i18n="abp.how">How it works</h2>
     <ol class="ab-flow">
-      <li><b data-i18n="abp.s1">Public data</b><span data-i18n="abp.s1p">GFS, GEFS, WaveWatch III, RTOFS, TCVitals, IBTrACS, GHSL, NASA imagery</span></li>
+      <li><b data-i18n="abp.s1">Public data</b><span data-i18n="abp.s1p">GFS, GEFS, ECMWF open data, WaveWatch III, RTOFS, OLR, TCVitals, IBTrACS, GHSL, NASA imagery</span></li>
       <li><b data-i18n="abp.s2">Daily pipeline</b><span data-i18n="abp.s2p">Python on GitHub Actions: finds the storms, renders the 3D views, computes forecasts, verification, impacts and map fields</span></li>
       <li><b data-i18n="abp.s3">Static website</b><span data-i18n="abp.s3p">GitHub Pages: three.js, d3 and CesiumJS draw everything in your browser; no server, no tracking</span></li>
     </ol></section>
@@ -287,6 +287,7 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
       <div><dt data-i18n="abp.d3">Ocean</dt><dd>NOAA GFS-Wave (WaveWatch III) waves; NOAA RTOFS currents and salinity via CoastWatch ERDDAP</dd></div>
       <div><dt data-i18n="abp.d4">Exposure</dt><dd>GHSL GHS-POP 2025 (EU JRC); World Bank indicators; NOAA ETOPO1 elevation and depth</dd></div>
       <div><dt data-i18n="abp.d5">Climate</dt><dd>NOAA CPC (ONI), NOAA PSL (DMI), Australian Bureau of Meteorology (MJO)</dd></div>
+      <div><dt data-i18n="abp.d7">Aviation</dt><dd>Contrail formation from the Schmidt–Appleman criterion on GFS; contrail warming from the open CoCiP model (pycontrails, Apache 2.0) run on GFS forecasts</dd></div>
       <div><dt data-i18n="abp.d6">Maps</dt><dd>NASA Blue Marble and GIBS imagery, including MODIS aerosol optical depth; Natural Earth coastlines and places</dd></div>
     </dl></section>
 
@@ -306,6 +307,33 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
     </div>
   </section>
 
+
+  <section class="ab-block" aria-labelledby="ab-more"><h2 id="ab-more" data-i18n="abp.more">Using the site</h2>
+    <div class="ab-cards ab-more">
+      <article><span class="ab-ic" style="--a:#6fd0c8"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v7M9 11l3 3 3-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <h3 data-i18n="abp.app">Install it as an app</h3><p data-i18n="abp.appp">On Android, Chrome or Edge, choose Get the app at the top. On an iPhone or iPad, open the site in Safari, tap Share, then Add to Home Screen. The app opens full screen, follows the time of day and keeps the last data for when you are offline.</p>
+        <p><a class="btn ghost" href="?install" data-i18n="abp.appbtn">Show me how</a></p></article>
+      <article><span class="ab-ic" style="--a:#b48cff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="m9 12 2 2 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <h3 data-i18n="abp.priv">Privacy</h3><p data-i18n="abp.privp">No accounts, cookies, adverts or tracking. Your settings and the last place you checked stay in your own browser. Town search runs inside the page. Satellite images, web fonts and a few libraries load directly from public services (NASA GIBS, Google Fonts, jsDelivr), which see an ordinary web request.</p></article>
+      <article><span class="ab-ic" style="--a:#ffd27a"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
+        <h3 data-i18n="abp.upd">When it updates</h3><p data-i18n="abp.updp">A pipeline on GitHub Actions rebuilds everything from the newest model runs and advisories. Each page says when its data were made. The 3D views and storm videos cover each storm's whole life, up to 21 days.</p></article>
+      <article><span class="ab-ic" style="--a:#ff7a59"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>
+        <h3 data-i18n="abp.fb">Feedback and bugs</h3><p data-i18n="abp.fbp">Found something wrong, or have an idea? Open an issue on GitHub. Suggestions from teachers, forecasters and students are especially welcome.</p>
+        <p><a class="btn ghost" href="https://github.com/codesofdevashish/GlobalTCViewv5/issues" target="_blank" rel="noopener" data-i18n="abp.fbbtn">Open an issue</a></p></article>
+    </div></section>
+
+  <section class="ab-block" aria-labelledby="ab-ver"><h2 id="ab-ver" data-i18n="abp.ver">Versions and archives</h2>
+    <div class="ab-ver">
+      <table class="scale ab-vt">
+        <tr><th data-i18n="abp.vv">Version</th><th data-i18n="abp.vn">What came with it</th><th>DOI</th></tr>
+        <tr><td>v1.3.0</td><td data-i18n="abp.v13">Installable app, contrail formation and warming, interactive 3D storm view, whole-life storm videos, new front page</td><td><a href="https://doi.org/10.5281/zenodo.25513611" target="_blank" rel="noopener">10.5281/zenodo.25513611</a></td></tr>
+        <tr><td>v1.2.0</td><td></td><td><a href="https://doi.org/10.5281/zenodo.24549536" target="_blank" rel="noopener">10.5281/zenodo.24549536</a></td></tr>
+        <tr><td>v1.1.0</td><td></td><td><a href="https://doi.org/10.5281/zenodo.24242401" target="_blank" rel="noopener">10.5281/zenodo.24242401</a></td></tr>
+        <tr><td>v1.0.0</td><td></td><td><a href="https://doi.org/10.5281/zenodo.24157025" target="_blank" rel="noopener">10.5281/zenodo.24157025</a></td></tr>
+      </table>
+      <p class="small"><span data-i18n="abp.swh">The source code is also preserved by Software Heritage:</span> <a href="https://archive.softwareheritage.org/swh:1:rel:a301ec2e68ed6b21d5798a1827b7e79cd6a3eba1" target="_blank" rel="noopener"><code>swh:1:rel:a301ec2e68ed6b21d5798a1827b7e79cd6a3eba1</code></a></p>
+      <p class="small"><a href="https://github.com/codesofdevashish/GlobalTCViewv5" target="_blank" rel="noopener" data-i18n="abp.src">Source code on GitHub</a> · <a href="feed.xml" data-i18n="abp.rss">RSS feed of active storms</a></p>
+    </div></section>
   <section class="ab-block ab-two" aria-labelledby="ab-who">
     <div class="ab-author"><h2 id="ab-who" data-i18n="abp.who">Who made it</h2>
       <div class="ab-person"><span class="ab-avatar" id="ab-initials" aria-hidden="true"></span>
@@ -314,7 +342,7 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
       <div class="ab-guides" id="ab-guides" hidden><h3 data-i18n="abp.guided">Guided by</h3><ul id="ab-guide-list"></ul></div></div>
     <div class="ab-cite"><h2 data-i18n="abp.cite">Cite and reuse</h2>
       <p data-i18n="abp.citep">Open source under the MIT licence; the data keep their providers' licences. Please cite:</p>
-      <p class="cite" id="ab-cite-text">Singh, D. P., Rathinasamy, M., &amp; Upadhyaya, S. (2026). <i>GlobalTCView: daily 3D views, forecasts and impact estimates for every tropical cyclone on Earth</i> (Version v1.2.0) [Computer software]. Zenodo. <a href="https://doi.org/10.5281/zenodo.24549536" target="_blank" rel="noopener">https://doi.org/10.5281/zenodo.24549536</a></p>
+      <p class="cite" id="ab-cite-text">Singh, D. P., Rathinasamy, M., &amp; Upadhyaya, S. (2026). <i>GlobalTCView: daily 3D views, forecasts and impact estimates for every tropical cyclone on Earth</i> (Version v1.3.0) [Computer software]. Zenodo. <a href="https://doi.org/10.5281/zenodo.25513611" target="_blank" rel="noopener">https://doi.org/10.5281/zenodo.25513611</a></p>
       <p class="cite-ver">To cite all versions, use <a href="https://doi.org/10.5281/zenodo.24157024" target="_blank" rel="noopener">10.5281/zenodo.24157024</a>, which always points to the latest release.</p>
       <p class="ab-btns"><button type="button" class="btn" id="ab-copy" data-i18n="abp.copy">Copy citation</button> <button type="button" class="btn ghost" id="ab-bib" data-i18n="abp.bib">Copy BibTeX</button>
         <a href="https://doi.org/10.5281/zenodo.24157024" target="_blank" rel="noopener" class="ab-badge"><img src="https://zenodo.org/badge/1449072755.svg" alt="DOI 10.5281/zenodo.24157024" height="20"></a></p></div>
@@ -604,8 +632,8 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
 <section id="view-learn" class="view learn" aria-labelledby="learn-h">
   <article class="essay">
     <h1 id="learn-h" data-i18n="learn.h">How the atmosphere makes and moves tropical cyclones</h1>
-    <p class="lede" data-i18n="learn.lede">Six short explanations, each linked to today's live map, plus an interactive lab where you can build a cyclone from its ingredients.</p>
-    <nav class="l-toc" aria-label="On this page"><a href="#l-cells" data-i18n="toc.1">Circulation cells</a><a href="#l-walker" data-i18n="toc.2">Walker and El Niño</a><a href="#l-tc" data-i18n="toc.3">What a cyclone needs</a><a href="#l-game" data-i18n="toc.4">Cyclone lab</a><a href="#l-surge" data-i18n="toc.5">Surge and extreme rain</a><a href="#l-ar" data-i18n="toc.8">Rivers in the sky and aerosols</a><a href="#l-scale" data-i18n="toc.6">How strong is it?</a><a href="#l-read" data-i18n="toc.7">Reading the map</a></nav>
+    <p class="lede" data-i18n="learn.lede">Short explanations of how cyclones form, strengthen and do harm, how to read every view on this site, and what the models can and cannot tell you. Each one links to today's live map, and there is a lab where you can build a cyclone from its ingredients.</p>
+    <nav class="l-toc" aria-label="On this page"><a href="#l-cells" data-i18n="toc.1">Circulation cells</a><a href="#l-walker" data-i18n="toc.2">Walker and El Niño</a><a href="#l-tc" data-i18n="toc.3">What a cyclone needs</a><a href="#l-game" data-i18n="toc.4">Cyclone lab</a><a href="#l-ri" data-i18n="toc.9">Rapid intensification</a><a href="#l-surge" data-i18n="toc.5">Surge and extreme rain</a><a href="#l-waves" data-i18n="toc.10">MJO and equatorial waves</a><a href="#l-ar" data-i18n="toc.8">Rivers in the sky and aerosols</a><a href="#l-3d" data-i18n="toc.11">Reading the 3D storm</a><a href="#l-ens" data-i18n="toc.12">Forecasts and uncertainty</a><a href="#l-con" data-i18n="toc.13">Contrails and climate</a><a href="#l-scale" data-i18n="toc.6">How strong is it?</a><a href="#l-read" data-i18n="toc.7">Reading the map</a><a href="#l-limits" data-i18n="toc.14">What models can't do</a></nav>
 
     <section id="l-cells" aria-labelledby="l1">
       <h2 id="l1" data-i18n="learn.h1">The three circulation cells</h2>
@@ -677,6 +705,20 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
       </div>
     </section>
 
+
+    <section id="l-ri" aria-labelledby="l8">
+      <h2 id="l8" data-i18n="learn.h8">Rapid intensification: when a storm explodes</h2>
+      <p>Most cyclones strengthen over several days. Some jump: forecasters call it <strong>rapid intensification (RI)</strong> when the maximum sustained wind rises by at least <strong>30 knots (about 55 km/h) in 24 hours</strong>. Only a small share of forecast periods meet this mark, yet nearly every severe cyclone goes through at least one RI spell. It is the hardest part of a cyclone forecast, and the most dangerous, because a storm can go from moderate to severe in the day before it reaches the coast.</p>
+      <ul class="ingredients">
+        <li><strong>Deep warm water</strong>, not just a warm surface. A storm stirs up the sea beneath it, and if the warm layer is thin it brings cold water up and weakens itself. The Bay of Bengal after the monsoon has a deep warm layer and fresh surface water that keeps it from mixing.</li>
+        <li><strong>Very weak wind shear</strong>, so the storm stays upright and its heat stays over its centre.</li>
+        <li><strong>Moist air</strong> around the core, so that dry air cannot get in and kill the thunderstorms.</li>
+        <li><strong>A tight, symmetric core</strong>: once thunderstorms wrap all the way around the centre, the storm uses its heat far more efficiently.</li>
+      </ul>
+      <p>RI is not always one smooth climb. Some storms intensify, pause for a day while the eyewall rebuilds or a burst of shear passes, and then intensify again. Research calls these <strong>interrupted RI</strong> events; they are common in the Bay of Bengal.</p>
+      <p>In Storm analysis, the <em>rapid intensification guidance</em> gives the chance that each active storm will rapidly intensify in the next day. It is an experimental statistical model trained on IBTrACS records, not an official forecast.</p>
+      <a class="see-map" href="#map?view=2d&layer=sst&level=1000&lon=88&lat=14&z=1.8">See today's warm water in the Bay of Bengal →</a> <a class="see-map" href="#map?view=3d&layer=shear&level=850">See where the wind shear is weak →</a>
+    </section>
     <section id="l-surge" aria-labelledby="l6">
       <h2 id="l6" data-i18n="learn.h6">Storm surge and extreme rain: what kills in a cyclone</h2>
       <p>Wind gets the headlines, but most cyclone deaths come from water. <strong>Storm surge</strong> is the sea pushed onshore by a storm. The wind drags on the sea surface, and over deep water the extra water can sink and spread out. Over a <strong>shallow continental shelf</strong> it has nowhere to go but up and inland, so the same wind raises the sea far more. Low pressure lifts the sea a little too (about 1 cm for every hectopascal). Surge is worst to the right of the track in the Northern Hemisphere, where the winds blow onshore, and when it arrives at high tide.</p>
@@ -697,6 +739,21 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
       <div class="quiz" data-quiz="surge"></div>
     </section>
 
+
+    <section id="l-waves" aria-labelledby="l9">
+      <h2 id="l9" data-i18n="learn.h9">The MJO and equatorial waves: the pulse of the tropics</h2>
+      <p>Thunderstorms in the tropics are not spread evenly. They come in huge clusters that travel along the equator, and cyclones are much more likely to form where a cluster is passing.</p>
+      <p>The biggest of these is the <strong>Madden–Julian Oscillation (MJO)</strong>: a region of enhanced cloud and rain, thousands of kilometres wide, that drifts east from the Indian Ocean to the Pacific in about 30 to 60 days, with a dry, suppressed region behind it. Forecasters describe where it is with eight <strong>phases</strong>; phases 2 to 4 put the wet part over the Indian Ocean and raise the chance of cyclones in the Bay of Bengal and the Arabian Sea.</p>
+      <p>Smaller, faster waves ride on the same equator:</p>
+      <ul>
+        <li><strong>Kelvin waves</strong> race eastward in a few days and can trigger a burst of storms as they pass.</li>
+        <li><strong>Equatorial Rossby (ER) waves</strong> drift slowly westward, with pairs of swirls on each side of the equator that can grow into twin cyclones.</li>
+        <li><strong>Mixed Rossby–gravity (MRG) waves</strong> move westward and leave a train of small disturbances, a common seed of Pacific typhoons.</li>
+      </ul>
+      <p>The live map shows each wave in satellite measurements of <strong>outgoing longwave radiation (OLR)</strong>: tall, cold cloud tops send out less heat, so a negative OLR anomaly marks the wet part of a wave. The site filters NOAA's daily OLR record in space and time to separate the MJO, Kelvin, ER and MRG signals.</p>
+      <button type="button" class="btn" data-scene="waves">Show the MJO on the live map</button>
+      <p id="l-mjo-now" class="now-note" hidden></p>
+    </section>
     <section id="l-ar" aria-labelledby="l7">
       <h2 id="l7">Atmospheric rivers, mid-level systems and aerosols</h2>
       <p><strong>Atmospheric rivers</strong> are long, narrow corridors that carry enormous amounts of water vapour, often thousands of kilometres from the tropics towards the poles. The site measures them with <strong>integrated vapour transport (IVT)</strong>: the moisture in each layer of air multiplied by the wind, added up from the surface to about 9 km. Where IVT is at least 250 kg of water per metre per second along a corridor more than 2000 km long, outside the deep tropics, the map outlines it as an atmospheric river. When they hit mountains, they can bring days of extreme rain.</p>
@@ -707,6 +764,34 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
       <a class="see-map" href="#map?view=2d&flow=wind&layer=none&aod=1&lon=60&lat=22&z=1.15">See smoke and dust →</a>
     </section>
 
+
+    <section id="l-3d" aria-labelledby="l10">
+      <h2 id="l10" data-i18n="learn.h10">Reading the 3D storm view</h2>
+      <p>Storm analysis → 3D flow shows a box about 1500 km wide centred on the storm, from the sea surface up to the 200 hPa level, about 12 km high. The data come from NOAA's GFS model every six hours, and the box follows the storm through its whole life. You can turn it, zoom, play it in time and change what is shown.</p>
+      <ul>
+        <li><strong>Clouds</strong> show where the model holds cloud water and ice. In a mature storm they form spiral rainbands, a ring of deep cloud around the eye and a broad sheet of high cloud spreading out at the top: the outflow.</li>
+        <li><strong>The vortex column</strong> is where the air spins fastest (high relative vorticity). In a healthy storm it stands upright; when wind shear is strong, it tilts and the storm usually weakens.</li>
+        <li><strong>Rising air</strong> marks the strongest updrafts, in the eyewall and the rainbands.</li>
+        <li><strong>Particles</strong> move with the wind, coloured by speed: they spiral in near the surface and out near the top.</li>
+        <li><strong>The floor</strong> is the wind speed near the sea surface, with the coast drawn on top.</li>
+      </ul>
+      <p>In the <em>Structure</em> style, surfaces are coloured by their height, so you can see how deep each feature reaches. Numbers on the legend give the thresholds used, and you can change them in the panel. The model grid is 0.5°, about 55 km, so the eye and eyewall look broader and weaker than they really are. Use the record button to save the view as a video.</p>
+    </section>
+
+    <section id="l-ens" aria-labelledby="l11">
+      <h2 id="l11" data-i18n="learn.h11">Forecasts and uncertainty</h2>
+      <p>No forecast is certain, and good forecasts say how uncertain they are. An <strong>ensemble</strong> runs the same model many times, each time with a small change to the starting weather. NOAA's GEFS has 31 members. Where the members stay close together, the forecast is confident; where they spread apart, it is not.</p>
+      <p>In Storm analysis, the thin lines are the ensemble tracks, and the shaded area shows where most of them go. The <strong>forecast score</strong> compares past forecasts with where the storm actually went: track errors at day 3 are typically a few hundred kilometres, and they grow with lead time. Intensity forecasts are harder still, above all during rapid intensification.</p>
+      <p>Use the spread, not just the middle line. A storm aimed at a coast 400 km from you, with a wide spread, is still your storm.</p>
+    </section>
+
+    <section id="l-con" aria-labelledby="l12">
+      <h2 id="l12" data-i18n="learn.h12">Contrails and climate</h2>
+      <p>The white lines behind aircraft are <strong>contrails</strong>: hot, moist engine exhaust that mixes with very cold air and freezes into ice crystals. Whether they form depends on the temperature and humidity at cruise height (about 9 to 12 km). This is the <strong>Schmidt–Appleman criterion</strong>, which the live map draws as the formation layer.</p>
+      <p>Most contrails vanish in seconds. In air that is already <strong>supersaturated with respect to ice</strong>, they persist and spread into sheets of cirrus that can last for hours. By day they reflect some sunlight, which cools; day and night they trap heat, which warms. Overall, persistent contrails are thought to warm the climate about as much as the carbon dioxide aviation emits, though this is very uncertain.</p>
+      <p>The <strong>contrail warming</strong> layer runs the open CoCiP model (pycontrails) on GFS forecasts and rates each place on the 0 to 4 scale used in Google's contrail work: 0 means a contrail there would barely matter, 4 means it would warm strongly. A small share of flights cause most of the warming, so avoiding these regions, by flying a little higher or lower, is one of the cheapest ways to cut aviation's climate effect.</p>
+      <button type="button" class="btn" data-scene="con">Show contrail warming on the live map</button>
+    </section>
     <section id="l-scale" aria-labelledby="l4">
       <div class="quiz" data-quiz="scale" hidden></div>
       <h2 id="l4" data-i18n="learn.h4">How strong is it?</h2>
@@ -730,6 +815,18 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
       <p>The white lines are <strong>isobars</strong> (lines of equal pressure at sea level) near the surface, and lines of equal <strong>height</strong> of the pressure level higher up:
         low heights are troughs, high heights are ridges. <strong>H</strong> and <strong>L</strong> mark highs and lows. Click anywhere on the map to read the values there.</p>
     </section>
+
+    <section id="l-limits" aria-labelledby="l13">
+      <h2 id="l13" data-i18n="learn.h13">What the models on this site can and cannot do</h2>
+      <ul>
+        <li><strong>Global models are too coarse for the core of a cyclone.</strong> At 25 to 55 km grid spacing, the strongest winds of an intense storm are smeared out, so model winds here are weaker than the official intensity. That is why the site uses the official track and intensity for impacts.</li>
+        <li><strong>Forecasts lose skill with time.</strong> Beyond about five days, treat tracks as possibilities, not plans.</li>
+        <li><strong>Impact numbers are estimates.</strong> They count people in wind and rain classes and coast prone to surge; they do not model flooding, tides, waves or damage to buildings.</li>
+        <li><strong>The data can be late or missing.</strong> The site rebuilds from public servers; if one is down, a layer may be a day old. Every page shows when it was last updated.</li>
+        <li><strong>This is not a warning service.</strong> For decisions about safety, always follow your national meteorological service and local authorities.</li>
+      </ul>
+    </section>
+
   </article>
 </section>
 </main>
@@ -832,7 +929,7 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
       <div><h3>Memberships</h3><ul id="about-members"></ul></div>
     </div>
     <p class="small muted" id="site-stats"></p>
-    <p class="small muted">Data: NCEP GFS 0.25° analyses and NCEP TCVitals (operational positions and intensities from NHC, CPHC, JTWC and other centres). Forecast tracks: NCEP GEFS and GFS cyclone tracker. History: IBTrACS v04r01 (NOAA NCEI). Climate indices: NOAA CPC, NOAA PSL, Australian Bureau of Meteorology. Population: GHSL GHS-POP 2025 (EU JRC). Economic and vulnerability indicators: World Bank. Earth imagery: NASA Blue Marble and Black Marble. Coastlines: Natural Earth. Rendering: three.js and d3. Research visualisation, not an official forecast.</p>
+    <p class="small muted">Data: NCEP GFS 0.25° analyses and NCEP TCVitals (operational positions and intensities from NHC, CPHC, JTWC and other centres). Forecast tracks: NCEP GEFS and GFS cyclone tracker. History: IBTrACS v04r01 (NOAA NCEI). Climate indices: NOAA CPC, NOAA PSL, Australian Bureau of Meteorology. Population: GHSL GHS-POP 2025 (EU JRC). Economic and vulnerability indicators: World Bank. Earth imagery: NASA Blue Marble and Black Marble. Weather maps also use ECMWF IFS open data, NOAA RTOFS and NOAA daily OLR. Contrails: CoCiP via pycontrails. Coastlines: Natural Earth. Rendering: three.js and d3. Research visualisation, not an official forecast.</p>
     <p class="small muted" id="generated"></p>
     <p class="small"><a href="feed.xml">RSS feed of active storms</a>: follow daily updates in any feed reader, no account needed.</p>
   </div>
@@ -872,6 +969,7 @@ if (!(window.matchMedia && matchMedia("(pointer: coarse)").matches) && innerWidt
 <script src="wxmap.js?v=__BUILD__"></script>
 <script src="wx3d.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
+<script src="guidekb.js?v=__BUILD__"></script>
 <script src="guide.js?v=__BUILD__"></script>
 <script src="storm3d.js?v=__BUILD__"></script>
 <script src="appshell.js?v=__BUILD__"></script>

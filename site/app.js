@@ -105,12 +105,12 @@
   const video = $("#v-video");
   let S3D = null, FLOWMODE = "3d";                        // interactive 3D structure (storm3d.js) or the rendered video
   const s3dHost = $("#s3d");
-  const use3D = () => !!(SEL && SEL.cube && FLOWMODE === "3d" && window.Storm3D && (S3D || (S3D = window.Storm3D.create(s3dHost))));
+  const use3D = () => !!(SEL && SEL.cube && FLOWMODE === "3d" && window.Storm3D && (S3D || (S3D = window.Storm3D.create(s3dHost, { onTime: (ms) => setTime(ms), onWatch: () => $("#flow-mode").click() }))));
   function flowView() {
     const on = use3D(), fm = $("#flow-mode");
     s3dHost.hidden = !on; video.hidden = on;
     if (fm) { fm.hidden = !(SEL && SEL.cube && window.Storm3D); fm.textContent = on ? "Show the rendered video" : "Show the interactive 3D view"; }
-    if (on && STAGE === "flow") S3D.load(SEL.cube).then(() => { if (STAGE === "flow" && use3D()) S3D.setTime(T); });
+    if (on && STAGE === "flow") S3D.load(SEL.cube).then(() => { if (STAGE === "flow" && use3D()) { S3D.setTime(T); S3D.setVideo(SEL.video, SEL.name); } });
     if (S3D) S3D.setActive(on && STAGE === "flow");
     if (on) video.pause();
   }

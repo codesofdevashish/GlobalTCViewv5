@@ -27,6 +27,10 @@
     hdr.t = hdr.times.map((s) => Date.parse(s.replace("Z", ":00Z")));
     hdr.lnTop = Math.log(hdr.levels[0] / hdr.levels[hdr.levels.length - 1]);
     hdr.idx = Object.fromEntries(hdr.vars.map((v, i) => [v.name, i]));
+    hdr.hasCW = false;                                   // does this file carry model cloud water and ice?
+    if (hdr.idx.cw != null) { const o = hdr.idx.cw * n3; for (let s = 0; s < hdr.times.length && !hdr.hasCW; s++) { const b = s * per + o;
+      for (let j = 0; j < n3; j += 7) if (hdr.raw[b + j] !== 255 && hdr.raw[b + j] > 0) { hdr.hasCW = true; break; } } }
+    hdr.cwHi = hdr.idx.cw != null ? hdr.vars[hdr.idx.cw].hi : 3e-3;
     return hdr;
   }
   function decode(hdr, s) {                          // floats for one time step (particles, floor, streamlines)
@@ -47,9 +51,10 @@
     if (!hdr.tex) hdr.tex = new Map();
     if (hdr.tex.has(s)) return hdr.tex.get(s);
     const n3 = hdr.n3, base = s * hdr.per, r = hdr.raw, a = new Uint8Array(n3 * 4);
-    const ov = base + hdr.idx.vo * n3, ow = base + hdr.idx.w * n3, orh = base + hdr.idx.rh * n3;
-    for (let j = 0; j < n3; j++) { const v = r[ov + j], w = r[ow + j], h = r[orh + j];
-      a[j * 4] = v; a[j * 4 + 1] = w; a[j * 4 + 2] = h; a[j * 4 + 3] = v === 255 || w === 255 ? 0 : 255; }
+    const ov = base + hdr.idx.vo * n3, ow = base + hdr.idx.w * n3, orh = base + hdr.idx.rh * n3, oc = hdr.idx.cw != null ? base + hdr.idx.cw * n3 : -1;
+    for (let j = 0; j < n3; j++) { const v = r[ov + j], w = r[ow + j], h = r[orh + j], c = oc >= 0 ? r[oc + j] : 255;
+      const bad = v === 255 || w === 255;
+      a[j * 4] = bad ? 0 : v; a[j * 4 + 1] = bad ? 255 : w; a[j * 4 + 2] = h === 255 ? 0 : h; a[j * 4 + 3] = c === 255 ? 0 : c; }
     const t = new T.Data3DTexture(a, hdr.nx, hdr.ny, hdr.nz);
     t.format = T.RGBAFormat; t.type = T.UnsignedByteType; t.minFilter = t.magFilter = T.LinearFilter;
     t.wrapS = t.wrapT = t.wrapR = T.ClampToEdgeWrapping; t.unpackAlignment = 1; t.needsUpdate = true;
@@ -61,13 +66,16 @@
   const VERT = `out vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
   const FRAG = `precision highp float; precision highp sampler3D;
   uniform sampler3D tA, tB; uniform float mixT, H, lnTop, pBot, pSpan, steps, mode, time; uniform vec3 bmin, bmax; uniform vec2 half_;
-  uniform vec3 thr, on; uniform vec4 rng; uniform vec3 lightDir;
+  uniform vec3 thr, on; uniform vec4 rng; uniform vec3 lightDir; uniform float hasCW, cwHi, cth;
   in vec3 vW; out vec4 fragColor;
   vec3 tc(vec3 p) { float pr = pBot * exp(-p.y / H * lnTop); return vec3(p.x / (2.0 * half_.x) + 0.5, -p.z / (2.0 * half_.y) + 0.5, (pBot - pr) / pSpan); }
   vec4 smp(vec3 p) { vec3 c = tc(p); return mix(texture(tA, c), texture(tB, c), mixT); }
   vec3 fld(vec4 s) { float k = 255.0 / 254.0;
     return vec3((rng.x + s.r * k * (rng.y - rng.x)) * 1e5, -(rng.z + s.g * k * (rng.w - rng.z)), s.b * k * 100.0); }
-  float ch(vec3 p, int i) { vec4 s = smp(p); if (s.a < 0.5) return -1e4; vec3 f = fld(s) - thr; return i == 0 ? f.x : (i == 1 ? f.y : f.z); }
+  bool bad(vec4 s) { return s.g > 0.996; }                 // no data (omega byte 255)
+  float qc(vec4 s) { float x = s.a * 255.0 / 254.0; return x * x * cwHi * 1000.0; }   // cloud water + ice, g/kg
+  float cloudF(vec4 s, vec3 f) { return hasCW > 0.5 ? qc(s) - cth : f.z - thr.z; }    // >0 inside cloud
+  float ch(vec3 p, int i) { vec4 s = smp(p); if (bad(s)) return -1e4; vec3 f = fld(s); f.xy -= thr.xy; return i == 0 ? f.x : (i == 1 ? f.y : cloudF(s, f)); }
   vec3 jet(float x) { x = clamp(x, 0.0, 1.0);
     vec3 c = mix(vec3(0.10, 0.20, 0.85), vec3(0.05, 0.60, 0.95), smoothstep(0.0, 0.2, x));
     c = mix(c, vec3(0.25, 0.85, 0.65), smoothstep(0.2, 0.4, x)); c = mix(c, vec3(0.75, 0.90, 0.25), smoothstep(0.4, 0.55, x));
@@ -81,9 +89,10 @@
   float fbm(vec3 p) { return 0.55 * vn(p) + 0.28 * vn(p * 2.03 + 7.1) + 0.17 * vn(p * 4.1 + 3.7); }
   // cloud density: humid air above the threshold, thickened where air rises, broken up by the texture
   float dens(vec3 p) {
-    vec4 s = smp(p); if (s.a < 0.5) return 0.0;
+    vec4 s = smp(p); if (bad(s)) return 0.0;
     vec3 f = fld(s);
-    float d = smoothstep(thr.z - 12.0, thr.z + 9.0, f.z) * (0.6 + 0.4 * smoothstep(0.0, 2.5, f.y));
+    float d = hasCW > 0.5 ? smoothstep(cth * 0.35, cth * 3.0, qc(s))                     // model cloud water + ice
+                          : smoothstep(thr.z - 12.0, thr.z + 9.0, f.z) * (0.6 + 0.4 * smoothstep(0.0, 2.5, f.y));   // or humid air
     if (d <= 0.0) return 0.0;
     float n = fbm(p * vec3(9.0, 14.0, 9.0) + vec3(time * 0.03, 0.0, time * 0.02));
     d *= smoothstep(0.25, 0.75, n + 0.35 * d);
@@ -114,7 +123,7 @@
         }
         if (on.x > 0.5 || on.y > 0.5) {                         // optional see-through shells in cloud mode
           vec4 s = smp(p);
-          if (s.a > 0.5) { vec3 f = fld(s) - thr; float g = 0.0; vec3 c = vec3(0.0);
+          if (!bad(s)) { vec3 f = fld(s) - thr; float g = 0.0; vec3 c = vec3(0.0);
             if (on.x > 0.5 && f.x > 0.0) { g = 0.05; c = jet(clamp(p.y / H, 0.0, 1.0)); }
             if (on.y > 0.5 && f.y > 0.0) { g = 0.06; c = vec3(1.0, 0.55, 0.25); }
             if (g > 0.0) { acc.rgb += (1.0 - acc.a) * g * c; acc.a += (1.0 - acc.a) * g; } }
@@ -122,8 +131,9 @@
         continue;
       }
       vec4 s = smp(p);                                         // ---- structure surfaces
-      if (s.a < 0.5) { prev = vec3(0.0); continue; }
-      vec3 inside = step(thr, fld(s)) * on;
+      if (bad(s)) { prev = vec3(0.0); continue; }
+      vec3 f0 = fld(s); vec3 inside = vec3(step(thr.x, f0.x), step(thr.y, f0.y), step(0.0, cloudF(s, f0))) * on;
+      if (i == 0) { prev = inside; continue; }                   // no surfaces drawn where the box walls cut through
       for (int k = 0; k < 3; k++) {
         if (inside[k] < 0.5 || prev[k] > 0.5) continue;
         float a0 = t - dt, a1 = t;
@@ -147,28 +157,42 @@
   }`;
 
   // ------------------------------------------------------------------ the viewer
-  function create(host) {
+  function create(host, opts = {}) {
     if (!T) return null;
     host.classList.add("s3d");
     host.innerHTML = `
       <canvas class="s3d-cv" tabindex="0" aria-label="Interactive 3D view of the storm. Drag to orbit, scroll or pinch to zoom."></canvas>
-      <div class="s3d-hud"><b class="s3d-title">3D structure</b><span class="s3d-time"></span>
-        <div class="s3d-leg"></div></div>
+      <div class="s3d-hud"><b class="s3d-title">3D structure</b><span class="s3d-time"></span></div>
+      <div class="s3d-leg" aria-label="Legend"></div>
       <div class="s3d-bar" role="toolbar" aria-label="3D view">
         <button type="button" data-a="flow" aria-pressed="true" title="Pause or play the wind particles"><span>❚❚</span> Flow</button>
-        <button type="button" data-a="spin" aria-pressed="false" title="Revolve the camera around the storm">⟳ Revolve</button>
+        <button type="button" data-a="spin" aria-pressed="false" title="Revolve the camera around the storm">⟳ <i>Revolve</i></button>
         <button type="button" data-a="reset" title="Back to the starting view">Reset</button>
         <button type="button" data-a="top" title="Look straight down">Top</button>
         <button type="button" data-a="side" title="Look from the side">Side</button>
-        <button type="button" data-a="panel" aria-expanded="false" aria-controls="s3d-panel" title="Layers and heights">Layers</button>
       </div>
+      <div class="s3d-tools" role="toolbar" aria-label="View tools">
+        <button type="button" data-a="legend" aria-pressed="true" title="Show or hide the legend" aria-label="Legend"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h3M4 12h3M4 18h3M10 6h10M10 12h10M10 18h10"/></svg></button>
+        <button type="button" data-a="panel" aria-expanded="false" aria-controls="s3d-panel" title="Layers, heights and thresholds" aria-label="Layers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5z"/><path d="m3 13 9 5 9-5"/></svg></button>
+        <button type="button" data-a="rec" aria-haspopup="menu" aria-expanded="false" title="Save as a video" aria-label="Save as a video" class="rec"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" fill="currentColor" stroke="none"/></svg></button>
+        <button type="button" data-a="full" aria-pressed="false" title="Full screen" aria-label="Full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+      </div>
+      <div class="s3d-menu" role="menu" hidden>
+        <p class="s3d-ph">Save as a video</p>
+        <button type="button" role="menuitem" data-r="life">Record the whole storm, start to end</button>
+        <button type="button" role="menuitem" data-r="free">Record what I do (press ■ to stop)</button>
+        <button type="button" role="menuitem" data-r="watch">Watch the rendered video instead</button>
+        <a role="menuitem" class="s3d-dl" download hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg> Download the rendered video (MP4)</a>
+        <p class="s3d-note">Recording happens in your browser and saves an MP4 or WebM file, depending on the browser.</p>
+      </div>
+      <p class="s3d-recbar" hidden><span class="dot"></span> Recording <b class="s3d-rect">0:00</b> <button type="button" data-a="stop">■ Stop and save</button></p>
       <div class="s3d-panel" id="s3d-panel" hidden>
         <p class="s3d-ph">Style</p>
         <div class="s3d-seg" role="radiogroup" aria-label="Style"><label><input type="radio" name="s3d-style" data-k="style" value="clouds" checked> Clouds</label><label><input type="radio" name="s3d-style" data-k="style" value="structure"> Structure</label></div>
         <p class="s3d-ph">Show</p>
         <label><input type="checkbox" data-k="col"> Vortex column <small>spin (vorticity)</small></label>
         <label><input type="checkbox" data-k="up"> Rising air <small>updrafts</small></label>
-        <label><input type="checkbox" data-k="cloud" checked> Cloud and outflow canopy <small>humid air, humidity ≥ <output data-o="rh">85</output> %</small></label>
+        <label><input type="checkbox" data-k="cloud" checked> Cloud and outflow canopy <small class="s3d-cloudsrc">humid air, humidity ≥ <output data-o="rh">85</output> %</small></label>
         <label><input type="checkbox" data-k="parts" checked> Wind particles</label>
         <label><input type="checkbox" data-k="stream"> Streamlines at <select data-k="slev" aria-label="Streamline height"></select></label>
         <label><input type="checkbox" data-k="floor" checked> Floor: wind speed at the lowest height</label>
@@ -178,10 +202,11 @@
         <p class="s3d-ph">Thresholds</p>
         <div class="s3d-rng"><span>Column</span><input type="range" data-k="vth" min="10" max="80" value="30" aria-label="Vortex column threshold"><output data-o="vth"></output></div>
         <div class="s3d-rng"><span>Rising</span><input type="range" data-k="wth" min="3" max="40" value="12" aria-label="Rising air threshold"><output data-o="wth"></output></div>
-        <div class="s3d-rng"><span>Humidity</span><input type="range" data-k="rth" min="70" max="99" value="85" aria-label="Humidity threshold"><output data-o="rth"></output></div>
+        <div class="s3d-rng" data-row="rth"><span>Humidity</span><input type="range" data-k="rth" min="70" max="99" value="85" aria-label="Humidity threshold"><output data-o="rth"></output></div>
+        <div class="s3d-rng" data-row="cth" hidden><span>Cloud</span><input type="range" data-k="cth" min="1" max="50" value="5" aria-label="Cloud water and ice threshold"><output data-o="cth"></output></div>
         <p class="s3d-ph">Particles</p>
         <div class="s3d-rng"><span>Speed</span><input type="range" data-k="pspd" min="1" max="20" value="6" aria-label="Particle speed"><output data-o="pspd"></output></div>
-        <p class="s3d-note">GFS model fields (0.25°, every 6 h, blended in between), in a box that follows the storm. Heights are pressure levels; the column is stretched upward for clarity.</p>
+        <p class="s3d-note">GFS model fields (0.5° box that follows the storm, every 6 h, blended in between). Heights are pressure levels; the column is stretched upward for clarity. Keys: drag to orbit, arrows to turn, + and − to zoom.</p>
       </div>
       <p class="s3d-msg" hidden></p>`;
     const cv = host.querySelector(".s3d-cv"), q = (s) => host.querySelector(s);
@@ -189,7 +214,7 @@
     try { renderer = new T.WebGLRenderer({ canvas: cv, antialias: !LITE, alpha: false, powerPreference: LITE ? "default" : "high-performance" }); }
     catch (e) { q(".s3d-msg").hidden = false; q(".s3d-msg").textContent = "Your browser could not start 3D graphics."; return null; }
     const gl2 = renderer.capabilities.isWebGL2;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, LITE ? 1.25 : 1.75));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, LITE ? 1.0 : 1.75));
     const scene = new T.Scene();
     { const c = document.createElement("canvas"); c.width = 4; c.height = 256; const x = c.getContext("2d"), g = x.createLinearGradient(0, 0, 0, 256);
       g.addColorStop(0, "#02060d"); g.addColorStop(0.55, "#0a1a2e"); g.addColorStop(1, "#14304d"); x.fillStyle = g; x.fillRect(0, 0, 4, 256);
@@ -200,7 +225,7 @@
 
     // ---- state
     const S = { hdr: null, s0: 0, s1: 0, mix: 0, ms: NaN, active: false, flow: true, spin: false, kb: 0, kt: 0, slev: 0,
-                show: { col: false, up: false, cloud: true, parts: true, stream: false, floor: true }, style: "clouds", vth: 0.30, wth: 1.2, rth: 85, pspd: 6, push: 0,
+                show: { col: false, up: false, cloud: true, parts: true, stream: false, floor: true }, style: "clouds", vth: 0.30, wth: 1.2, rth: 85, cth: 0.05, pspd: 6, push: 0, q: 1, legend: !LITE,
                 dirty: true, lastBuild: 0, built: "" };
     const orbit = { az: -0.75, el: 0.3, dist: 3.5, tx: 0, ty: 0.42, tz: 0 };
     const HOME = { ...orbit };
@@ -209,8 +234,8 @@
     const boxGeo = new T.BoxGeometry(1, 1, 1);
     const volMat = gl2 ? new T.ShaderMaterial({ glslVersion: T.GLSL3, vertexShader: VERT, fragmentShader: FRAG, side: T.BackSide, transparent: true, depthWrite: false,
       uniforms: { tA: { value: null }, tB: { value: null }, mixT: { value: 0 }, H: { value: H }, lnTop: { value: 1 }, pBot: { value: 1000 }, pSpan: { value: 800 },
-        steps: { value: LITE ? 96 : 170 }, bmin: { value: new T.Vector3() }, bmax: { value: new T.Vector3() }, half_: { value: new T.Vector2(1, 1) },
-        thr: { value: new T.Vector3(30, 1.2, 90) }, on: { value: new T.Vector3(0, 0, 1) }, rng: { value: new T.Vector4() }, mode: { value: 0 }, time: { value: 0 },
+        steps: { value: LITE ? 72 : 170 }, bmin: { value: new T.Vector3() }, bmax: { value: new T.Vector3() }, half_: { value: new T.Vector2(1, 1) },
+        thr: { value: new T.Vector3(30, 1.2, 90) }, on: { value: new T.Vector3(0, 0, 1) }, rng: { value: new T.Vector4() }, mode: { value: 0 }, time: { value: 0 }, hasCW: { value: 0 }, cwHi: { value: 3e-3 }, cth: { value: 0.05 },
         lightDir: { value: new T.Vector3(0.4, 0.8, 0.45).normalize() } } }) : null;
     const vol = gl2 ? new T.Mesh(boxGeo, volMat) : null; if (vol) { vol.renderOrder = 3; root.add(vol); }
     const floorCv = document.createElement("canvas"); floorCv.width = floorCv.height = LITE ? 256 : 384;
@@ -221,7 +246,7 @@
     const strMat = new T.LineBasicMaterial({ color: 0xffe14d, transparent: true, opacity: 0.45 });
     const stream = new T.LineSegments(new T.BufferGeometry(), strMat); stream.renderOrder = 2; root.add(stream);
     const plane = new T.LineSegments(new T.BufferGeometry(), new T.LineBasicMaterial({ color: 0xffe14d, transparent: true, opacity: 0.55 })); root.add(plane);
-    const NP = LITE ? 900 : 2000, TRAIL = 14;
+    const NP = LITE ? 700 : 2000, TRAIL = 14;
     const pPos = new Float32Array(NP * (TRAIL - 1) * 2 * 3), pCol = new Float32Array(NP * (TRAIL - 1) * 2 * 4);
     const pGeo = new T.BufferGeometry(); pGeo.setAttribute("position", new T.BufferAttribute(pPos, 3)); pGeo.setAttribute("color", new T.BufferAttribute(pCol, 4));
     const parts = new T.LineSegments(pGeo, new T.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: T.AdditiveBlending })); parts.renderOrder = 4; parts.frustumCulled = false; root.add(parts);
@@ -388,21 +413,32 @@
       const [a, b] = F(), vmax = a.vomax + (b.vomax - a.vomax) * S.mix, h = S.hdr, U = volMat.uniforms;
       U.thr.value.set(Math.max(8, S.vth * vmax * 1e5), S.wth, S.rth);
       U.on.value.set(+S.show.col, +S.show.up, +S.show.cloud); U.mode.value = S.style === "structure" ? 1 : 0;
+      U.hasCW.value = h.hasCW ? 1 : 0; U.cwHi.value = h.cwHi; U.cth.value = S.cth;
       const v = h.vars[h.idx.vo], w = h.vars[h.idx.w]; U.rng.value.set(v.lo, v.hi, w.lo, w.hi);
       vol.visible = S.show.col || S.show.up || S.show.cloud;
       legend(vmax);
     }
     function legend(vmax) {
-      const L = [];
-      if (S.style === "clouds" && S.show.cloud) L.push(`<span><i style="background:linear-gradient(90deg,#5f6f86,#ffffff)"></i>Cloud: humid air (≥ ${S.rth} %), thicker where air rises</span>`);
-      if (S.show.col) L.push(`<span><i style="background:linear-gradient(90deg,#1a33d9,#0d99f2,#40d9a6,#bfe640,#fac926,#fa731a,#d91a14)"></i>Vortex column: spin above ${Math.round(Math.max(8, S.vth * vmax * 1e5))}×10⁻⁵ s⁻¹, coloured by height</span>`);
-      if (S.show.up) L.push(`<span><i style="background:linear-gradient(90deg,#ff6b3d,#ffd94d)"></i>Rising air: faster than ${S.wth.toFixed(1)} Pa/s upward</span>`);
-      if (S.style === "structure" && S.show.cloud) L.push(`<span><i style="background:linear-gradient(90deg,#1a33d9,#40d9a6,#fac926,#d91a14);opacity:.65"></i>Moist air: humidity ≥ ${S.rth} %, coloured by height</span>`);
-      if (S.show.parts) L.push(`<span><i style="background:linear-gradient(90deg,#73b3ff,#ffffff,#ffc34d,#ff5533)"></i>Wind particles: calm to 60 m/s</span>`);
-      if (S.show.floor) L.push(`<span><i style="background:linear-gradient(90deg,#08193a,#40d9a6,#fac926,#d91a14)"></i>Sea: glows where winds pass 12 m/s</span>`);
-      if (S.show.stream) L.push(`<span><i style="background:#ffe14d"></i>Streamlines at ${S.hdr.levels[S.slev]} hPa</span>`);
-      if (!vol) L.push(`<span>Surfaces need WebGL 2, which this browser does not offer.</span>`);
-      q(".s3d-leg").innerHTML = L.join("");
+      const box = q(".s3d-leg"); box.hidden = !S.legend; if (!S.legend || !S.hdr) return;
+      const h = S.hdr, L = [], frac = (p) => Math.log(h.levels[0] / p) / h.lnTop;
+      const grad = (f, n = 12) => `linear-gradient(90deg,${Array.from({ length: n + 1 }, (_, i) => { const c = f(i / n); return `rgb(${c.map((x) => Math.round(x * 255)).join(",")}) ${(i / n * 100).toFixed(0)}%`; }).join(",")})`;
+      const bar = (title, bg, ticks, unit = "") => `<div class="lg-row"><span class="lg-t">${title}</span><span class="lg-bar" style="background:${bg}"></span>
+        <span class="lg-ticks">${ticks.map(([f, t]) => `<i style="left:${(f * 100).toFixed(1)}%">${t}</i>`).join("")}${unit ? `<em>${unit}</em>` : ""}</span></div>`;
+      const sw = (title, bg) => `<div class="lg-row lg-sw"><span class="lg-dot" style="background:${bg}"></span><span class="lg-t">${title}</span></div>`;
+      const hp = [1000, 700, 500, 300, 200].filter((p) => p <= h.levels[0] && p >= h.levels[h.levels.length - 1]).map((p) => [frac(p), p]);
+      if (S.show.cloud && S.style === "clouds")
+        L.push(h.hasCW ? bar("Cloud water + ice", "linear-gradient(90deg,rgba(120,140,165,.25),#9aa8ba,#ffffff)", [[0, (S.cth * 0.35).toFixed(2)], [0.25, S.cth.toFixed(2)], [1, (S.cth * 3).toFixed(2)]], "g/kg")
+                       : bar("Cloud: humidity", "linear-gradient(90deg,rgba(120,140,165,.25),#9aa8ba,#ffffff)", [[0, S.rth - 12], [0.57, S.rth], [1, S.rth + 9]], "%"));
+      if (S.style === "structure" && (S.show.col || S.show.cloud)) L.push(bar("Surface height", grad(jet), hp, "hPa"));
+      if (S.show.col) L.push(sw(`Vortex column: spin ≥ ${Math.round(Math.max(8, S.vth * vmax * 1e5))} × 10⁻⁵ s⁻¹`, grad(jet, 6)));
+      if (S.show.up) L.push(sw(`Rising air: ≥ ${S.wth.toFixed(1)} Pa/s upward`, "linear-gradient(90deg,#ff6b3d,#ffd94d)"));
+      if (S.show.cloud && S.style === "structure") L.push(sw(h.hasCW ? `Cloud: water + ice ≥ ${S.cth.toFixed(2)} g/kg` : `Moist air: humidity ≥ ${S.rth} %`, "linear-gradient(90deg,#1a33d9,#40d9a6,#fac926,#d91a14)"));
+      if (S.show.parts) L.push(bar("Wind (particles)", grad((x) => pcol(x * 60)), [[0, 0], [0.25, 15], [0.5, 30], [0.75, 45], [1, 60]], "m/s"));
+      if (S.show.floor) L.push(bar(`Sea-level wind (${h.levels[S.kb]} hPa)`, `linear-gradient(90deg,#08193a 0%,#08193a 20%,${[0.2, 0.4, 0.6, 0.8, 1].map((x) => { const c = jet(x); return `rgb(${c.map((v) => Math.round(v * 255))}) ${x * 100}%`; }).join(",")})`,
+        [[0, 0], [0.2, 12], [0.5, 30], [0.75, 45], [1, 60]], "m/s"));
+      if (S.show.stream) L.push(sw(`Streamlines at ${h.levels[S.slev]} hPa`, "#ffe14d"));
+      if (!vol) L.push(`<div class="lg-row"><span class="lg-t">3D surfaces need WebGL 2, which this browser does not offer.</span></div>`);
+      box.innerHTML = L.join("");
     }
 
     // ---- camera: orbit, zoom, pan (mouse, wheel, touch)
@@ -440,9 +476,61 @@
       else if (a === "reset") { Object.assign(orbit, HOME); placeCam(); }
       else if (a === "top") { orbit.el = 1.53; orbit.dist = Math.max(orbit.dist, 3.6); placeCam(); }
       else if (a === "side") { orbit.el = 0.02; placeCam(); }
-      else if (a === "panel") { const p = q(".s3d-panel"); p.hidden = !p.hidden; b.setAttribute("aria-expanded", String(!p.hidden)); }
       S.dirty = true;
     });
+    host.querySelector(".s3d-tools").addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return; const a = b.dataset.a;
+      if (a === "panel") { const p = q(".s3d-panel"); p.hidden = !p.hidden; b.setAttribute("aria-expanded", String(!p.hidden)); menu(false); }
+      else if (a === "legend") { S.legend = !S.legend; b.setAttribute("aria-pressed", String(S.legend)); uniforms(); }
+      else if (a === "rec") { if (REC.r) stopRec(); else menu(q(".s3d-menu").hidden); }
+      else if (a === "full") full(!isFull());
+    });
+    function menu(on) { const m = q(".s3d-menu"); m.hidden = !on; q('[data-a="rec"]').setAttribute("aria-expanded", String(on));
+      if (on) { q(".s3d-panel").hidden = true; q('[data-a="panel"]').setAttribute("aria-expanded", "false"); } }
+    q(".s3d-menu").addEventListener("click", (e) => { const b = e.target.closest("[data-r]"); if (!b) return; menu(false);
+      if (b.dataset.r === "watch") { if (isFull()) full(false); if (opts.onWatch) opts.onWatch(); return; }
+      startRec(b.dataset.r === "life"); });
+    q('[data-a="stop"]').addEventListener("click", () => stopRec());
+    // ---- full screen (with a fallback where the browser has no element full screen, e.g. iPhone)
+    const isFull = () => document.fullscreenElement === host || document.webkitFullscreenElement === host || host.classList.contains("s3d-full");
+    function full(on) {
+      const fsOK = host.requestFullscreen || host.webkitRequestFullscreen;
+      if (on) { let r = null; try { r = fsOK ? fsOK.call(host) : null; } catch (e) { r = null; }
+        if (!fsOK) host.classList.add("s3d-full"); else if (r && r.catch) r.catch(() => { host.classList.add("s3d-full"); fullUI(); }); }
+      else { if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document); host.classList.remove("s3d-full"); }
+      setTimeout(fullUI, 60);
+    }
+    function fullUI() { const on = isFull(), b = q('[data-a="full"]'); b.setAttribute("aria-pressed", String(on)); b.innerHTML = on ? ICON_EXIT : ICON_FULL;
+      b.title = on ? "Leave full screen" : "Full screen"; b.setAttribute("aria-label", b.title); S.dirty = true; kick(); }
+    const ICON_FULL = q('[data-a="full"]').innerHTML, ICON_EXIT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
+    document.addEventListener("fullscreenchange", fullUI); document.addEventListener("webkitfullscreenchange", fullUI);
+    host.addEventListener("keydown", (e) => { if (e.key === "Escape" && host.classList.contains("s3d-full")) full(false); });
+    // ---- recording the canvas as a video file
+    const REC = { r: null, chunks: [], t0: 0, auto: false, timer: 0 };
+    const canRec = !!(cv.captureStream && window.MediaRecorder);
+    if (!canRec) { q('[data-r="life"]').hidden = q('[data-r="free"]').hidden = true; }
+    function pickType() { for (const t of ["video/mp4;codecs=avc1.42E01E", "video/mp4", "video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"])
+      if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) return t; return ""; }
+    function startRec(auto) {
+      if (!canRec || REC.r || !S.hdr) return;
+      const type = pickType(), stream = cv.captureStream(30);
+      try { REC.r = new MediaRecorder(stream, type ? { mimeType: type, videoBitsPerSecond: 8e6 } : undefined); } catch (e) { REC.r = new MediaRecorder(stream); }
+      REC.chunks = []; REC.type = REC.r.mimeType || type || "video/webm"; REC.auto = auto; REC.t0 = performance.now();
+      REC.r.ondataavailable = (e) => { if (e.data && e.data.size) REC.chunks.push(e.data); };
+      REC.r.onstop = save; REC.r.start(500);
+      q(".s3d-recbar").hidden = false; q('[data-a="rec"]').classList.add("on");
+      REC.timer = setInterval(() => { const s = Math.round((performance.now() - REC.t0) / 1000); q(".s3d-rect").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }, 500);
+      if (auto) { S.autoT = S.hdr.t[0]; S.ms = S.autoT; applyTime(); }    // play the whole life at 3 storm-hours per second
+      S.dirty = true; kick();
+    }
+    function stopRec() { if (!REC.r) return; clearInterval(REC.timer); S.autoT = null; try { REC.r.stop(); } catch (e) {} }
+    function save() {
+      const ext = /mp4/.test(REC.type) ? "mp4" : "webm", blob = new Blob(REC.chunks, { type: REC.type.split(";")[0] });
+      const a = document.createElement("a"), name = (opts.name || "storm").replace(/[^A-Za-z0-9_-]+/g, "_");
+      a.href = URL.createObjectURL(blob); a.download = `${name}_3D_${S.style}.${ext}`; document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+      REC.r = null; q(".s3d-recbar").hidden = true; q('[data-a="rec"]').classList.remove("on");
+    }
     const out = (k, v) => { const o = q(`[data-o="${k}"]`); if (o) o.textContent = v; };
     host.querySelector(".s3d-panel").addEventListener("input", (e) => {
       const el = e.target, k = el.dataset.k; if (!k || !S.hdr) return;
@@ -458,6 +546,7 @@
       else if (k === "vth") { S.vth = el.value / 100; out("vth", `${el.value} % of peak`); }
       else if (k === "wth") { S.wth = el.value / 10; out("wth", `${S.wth.toFixed(1)} Pa/s`); }
       else if (k === "rth") { S.rth = +el.value; out("rth", `${el.value} %`); out("rh", el.value); }
+      else if (k === "cth") { S.cth = el.value / 100; out("cth", `${S.cth.toFixed(2)} g/kg`); cloudText(); }
       else if (k === "pspd") { S.pspd = +el.value; out("pspd", `×${el.value}`); }
       floor.visible = S.show.floor; parts.visible = S.show.parts; stream.visible = plane.visible = S.show.stream;
       S.built = ""; uniforms(); S.dirty = true;
@@ -469,6 +558,7 @@
       strMat.opacity = structure ? 0.72 : 0.45;
       S.rth = structure ? 90 : 85; q('[data-k="rth"]').value = S.rth; out("rth", `${S.rth} %`); out("rh", S.rth);
     }
+    function cloudText() { const t = q(".s3d-cloudsrc"); if (t && S.hdr && S.hdr.hasCW) t.textContent = `model cloud water and ice ≥ ${S.cth.toFixed(2)} g/kg`; }
     function levelOutputs() { out("kb", `${S.hdr.levels[S.kb]} hPa`); out("kt", `${S.hdr.levels[S.kt]} hPa`); }
     function fillStreamLevels() {
       const sel = q('[data-k="slev"]'), cur = S.slev; sel.innerHTML = "";
@@ -483,8 +573,15 @@
       const c = renderer.getSize(new T.Vector2()); if (c.x !== w || c.y !== h) { renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); S.dirty = true; } return true; }
     function frameFn(now) {
       raf = 0; if (!S.active || !visible || !S.hdr || document.hidden) return;
+      if (LITE && last && now - last < 30 && !REC.r) { kick(); return; }          // phones: about 30 frames a second is plenty
       const dt = Math.min(0.1, last ? (now - last) / 1000 : 0.016); last = now;
       if (!size()) { kick(); return; }
+      quality(dt);
+      if (S.autoT != null) {                                    // recording the whole life: move time ourselves
+        S.autoT += dt * 3 * 3600e3; S.ms = Math.min(S.autoT, S.hdr.t[S.hdr.t.length - 1]); applyTime();
+        if (opts.onTime) opts.onTime(S.ms);
+        if (S.autoT >= S.hdr.t[S.hdr.t.length - 1] + 2e6) stopRec();
+      }
       if (S.spin) { orbit.az += dt * 0.25; placeCam(); }
       const key = `${S.s0}|${S.s1}|${S.mix.toFixed(2)}|${S.kb}|${S.kt}|${S.slev}`;
       if (key !== S.built && now - S.lastBuild > (LITE ? 220 : 120)) { S.built = key; S.lastBuild = now; buildFloor(); buildStream(); }
@@ -494,6 +591,15 @@
       kick();
     }
     const kick = () => { if (!raf) raf = requestAnimationFrame(frameFn); };
+    // adaptive quality: fewer raymarch steps and pixels when frames are slow, more when there is room
+    const QS = { slow: 0, fast: 0, ema: 0.016, base: Math.min(window.devicePixelRatio || 1, LITE ? 1.25 : 1.75), steps: LITE ? 72 : 170 };
+    function quality(dt) {
+      if (REC.r) return; QS.ema = QS.ema * 0.92 + dt * 0.08;
+      if (QS.ema > 1 / 22) { if (++QS.slow > 30 && S.q > 0.45) { S.q = Math.max(0.45, S.q - 0.15); apply(); QS.slow = 0; } } else QS.slow = 0;
+      if (QS.ema < 1 / 50) { if (++QS.fast > 180 && S.q < 1) { S.q = Math.min(1, S.q + 0.1); apply(); QS.fast = 0; } } else QS.fast = 0;
+      function apply() { renderer.setPixelRatio(Math.max(0.6, QS.base * S.q)); renderer.setSize(host.clientWidth, host.clientHeight, false);
+        if (vol) volMat.uniforms.steps.value = Math.round(QS.steps * (0.5 + 0.5 * S.q)); S.dirty = true; }
+    }
     new ResizeObserver(() => { S.dirty = true; kick(); }).observe(host);
     document.addEventListener("visibilitychange", () => { last = 0; kick(); });
 
@@ -512,6 +618,9 @@
           S.kb = 0; S.kt = nz - 1; q('[data-k="kb"]').value = 0; q('[data-k="kt"]').value = nz - 1;
           S.slev = Math.max(0, hdr.levels.indexOf(850)); levelOutputs(); fillStreamLevels();
           out("vth", `${Math.round(S.vth * 100)} % of peak`); out("wth", `${S.wth.toFixed(1)} Pa/s`); out("rth", `${S.rth} %`); out("pspd", `×${S.pspd}`);
+          q('[data-a="legend"]').setAttribute("aria-pressed", String(S.legend));
+          q('[data-row="cth"]').hidden = !hdr.hasCW; q('[data-row="rth"]').hidden = !!hdr.hasCW;
+          out("cth", `${S.cth.toFixed(2)} g/kg`); cloudText();
           q(".s3d-msg").hidden = true; stream.visible = plane.visible = S.show.stream; floor.visible = S.show.floor; parts.visible = S.show.parts; layout(); applyTime();
           for (let i = 0; i < NP; i++) { spawn(i); P.age[i] = Math.random() * P.life[i]; }
           placeCam(); kick(); return true;
@@ -519,7 +628,9 @@
           q(".s3d-msg").textContent = "The 3D structure for this storm could not be loaded."; return false;
         }
       },
-      setTime(ms) { S.ms = ms; applyTime(); kick(); },
+      setTime(ms) { if (S.autoT != null) return; S.ms = ms; applyTime(); kick(); },
+      setVideo(url, name) { const a = q(".s3d-dl"); a.hidden = !url; if (url) { a.href = url; a.download = `${(name || "storm").replace(/[^A-Za-z0-9_-]+/g, "_")}_3D_video.mp4`; } opts.name = name || opts.name; },
+      fullscreen(on) { full(on); },
       setActive(on) { S.active = !!on; last = 0; if (on) { S.dirty = true; kick(); } },
       range() { return S.hdr ? [S.hdr.t[0], S.hdr.t[S.hdr.t.length - 1]] : null; },
       get ready() { return !!S.hdr; },

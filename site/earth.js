@@ -88,7 +88,8 @@
     let texturesAsked = false;                       // the 1.8 MB of Earth images load only when the globe is first shown
     function loadTextures() {
       if (texturesAsked) return; texturesAsked = true;
-      for (const [k, f] of [["dayT", "day.jpg"], ["nightT", "night.jpg"], ["waterT", "water.jpg"]])
+      const sfx = lite ? "_2k" : "";                   // phones: 2048-px images decode and upload about four times faster
+      for (const [k, f] of [["dayT", `day${sfx}.jpg`], ["nightT", `night${sfx}.jpg`], ["waterT", "water.jpg"]])
         loader.load(base + f, (t) => { t.anisotropy = Math.min(lite ? 2 : 16, renderer.capabilities.getMaxAnisotropy()); uni[k].value = t; /* used as stored: sRGB in, sRGB out */ done(); }, undefined, done);
     }
     let fadeIn = 0;
@@ -236,6 +237,8 @@
     function frame(now) {
       requestAnimationFrame(frame);
       if (!visible) return;
+      if (lite && !drag && now - (frame.drawn || 0) < 31) return;          // phones: about 30 frames a second is plenty for a slow spin
+      frame.drawn = now;
       if (tween) { const a = Math.min(1, (now - tween.t0) / tween.ms), e = a < .5 ? 4 * a * a * a : 1 - Math.pow(-2 * a + 2, 3) / 2;
         globe.rotation.y = tween.y0 + tween.dy * e; globe.rotation.x = tween.x0 + tween.dx * e; if (a >= 1) tween = null; }
       const dt = Math.min(0.1, (now - (frame.last || now)) / 1000); frame.last = now;

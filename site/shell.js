@@ -104,8 +104,15 @@
       mjo: '<path d="M7 18a4 4 0 0 1-.6-8A5.5 5.5 0 0 1 17 8.5 4.5 4.5 0 0 1 17.5 18z"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>' };
     const item = (ic, k, v, cls = "") => { const i = el("i", { class: "gl-ic", "aria-hidden": "true" }); i.innerHTML = `<svg viewBox="0 0 24 24">${IC[ic]}</svg>`;
       ul.append(el("li", { class: cls }, [i, el("span", { text: k }), el("b", { text: v })])); };
-    item("storm", t("gl.storms"), String(named.length)); if (top) item("wind", t("gl.strongest"), `${top.name}, ${Math.round(top.vmax_kt * KMH)} ${t("unit.kmh")}`, "wide");
-    if (c.enso) item("enso", "ENSO", `${c.enso.phase} (${c.enso.value > 0 ? "+" : ""}${c.enso.value})`); if (c.mjo) item("mjo", "MJO", c.mjo.active ? t("gl.phase", { n: c.mjo.phase }) : t("gl.weak"));
+    const L = [["storm", t("gl.storms"), String(named.length)]];
+    if (top) L.push(["wind", t("gl.strongest"), `${top.name}, ${Math.round(top.vmax_kt * KMH)} ${t("unit.kmh")}`]);
+    else { const yr = new Date().getUTCFullYear(), n = ((DATA && DATA.storms) || []).filter((x) => !x.invest && x.track && x.track.length && String(Array.isArray(x.track[0]) ? x.track[0][0] : (x.track[0].t || "")).startsWith(String(yr))).length;
+      L.push(["storm", t("gl.year", { y: yr }), String(n)]); }
+    if (c.enso) L.push(["enso", "ENSO", `${c.enso.phase} (${c.enso.value > 0 ? "+" : ""}${c.enso.value})`]);
+    if (c.mjo) L.push(["mjo", "MJO", c.mjo.active ? t("gl.phase", { n: c.mjo.phase }) : t("gl.weak")]);
+    const gen = DATA && DATA.generated ? toMs(DATA.generated) : NaN;
+    if (isFinite(gen)) L.push(["clock", t("gl.upd"), when(gen)]);
+    for (const x of L.slice(0, 4)) item(...x);
   }
   // the hero's background: yesterday's NASA VIIRS true-colour view of the strongest storm (GIBS WMS, free, no key)
   function heroSat() {
@@ -619,8 +626,8 @@
       if (G.length) { $("#ab-guides").hidden = false;
         for (const g of G) $("#ab-guide-list").append(el("li", {}, [g.link ? el("a", { href: g.link, target: "_blank", rel: "noopener", text: g.name }) : el("b", { text: g.name }), g.affiliation ? el("span", { text: g.affiliation }) : null])); } }
     const copy = async (btn, text) => { const old = btn.textContent; try { await navigator.clipboard.writeText(text); btn.textContent = "Copied"; } catch (e) { btn.textContent = "Copy failed"; } setTimeout(() => { btn.textContent = old; }, 1600); };
-    const plain = "Singh, D. P., Rathinasamy, M., & Upadhyaya, S. (2026). GlobalTCView: daily 3D views, forecasts and impact estimates for every tropical cyclone on Earth (Version v1.2.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24549536";
-    const bib = "@software{singh_globaltcview_2026,\n  author    = {Singh, Devashish Prakash and Rathinasamy, Maheswaran and Upadhyaya, Shruti},\n  title     = {GlobalTCView: daily 3D views, forecasts and impact estimates for every tropical cyclone on Earth},\n  year      = {2026},\n  version   = {v1.2.0},\n  publisher = {Zenodo},\n  doi       = {10.5281/zenodo.24549536},\n  url       = {https://doi.org/10.5281/zenodo.24549536}\n}";
+    const plain = "Singh, D. P., Rathinasamy, M., & Upadhyaya, S. (2026). GlobalTCView: daily 3D views, forecasts and impact estimates for every tropical cyclone on Earth (Version v1.3.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.25513611";
+    const bib = "@software{singh_globaltcview_2026,\n  author    = {Singh, Devashish Prakash and Rathinasamy, Maheswaran and Upadhyaya, Shruti},\n  title     = {GlobalTCView: daily 3D views, forecasts and impact estimates for every tropical cyclone on Earth},\n  year      = {2026},\n  version   = {v1.3.0},\n  publisher = {Zenodo},\n  doi       = {10.5281/zenodo.25513611},\n  url       = {https://doi.org/10.5281/zenodo.25513611}\n}";
     if ($("#ab-copy")) { $("#ab-copy").addEventListener("click", (e) => copy(e.currentTarget, plain)); $("#ab-bib").addEventListener("click", (e) => copy(e.currentTarget, bib)); }
   })();
   function openStorm(key) { show("analysis"); const go = () => { if (window.TCDash && window.TCDash.open(key)) return; setTimeout(go, 200); }; go(); }
@@ -667,6 +674,8 @@
     CLIMO = d; if (wx && d.climate) wx.setClimate(d.climate); glance();
     const e = d.climate && d.climate.enso, n = $("#l-enso-now");
     if (e) { n.hidden = false; n.textContent = `Right now: ${e.phase} (Niño 3.4 index ${e.value > 0 ? "+" : ""}${e.value} °C, ${e.season}).`; }
+    const m = d.climate && d.climate.mjo, mn = $("#l-mjo-now");
+    if (m && mn) { mn.hidden = false; mn.textContent = m.active ? `Right now: the MJO is in phase ${m.phase}${m.amplitude != null ? ` (strength ${(+m.amplitude).toFixed(1)})` : ""}.` : "Right now: the MJO is weak, so it has little effect on where storms form."; }
   }).catch(() => {});
   window.TCShell = {
     show, openStorm, stormPanel, initMap, setScalar, place: () => LAST_PLACE,
