@@ -208,3 +208,15 @@ def test_live_map_3d_tiles(tmp_path):
     k6 = D3.index(600); assert abs(u[k6, 0, 0] - (6 + 6)) < 0.6                                     # 600 hPa filled between 700 and 500
     off = len(W.D3_VARS) * nz * n * n; landb = b[off + n * n:off + 2 * n * n].reshape(n, n)
     assert landb[0, 10:30].min() == 254 and landb[0, 0:10].max() == 0                               # land from 70 E
+
+
+def test_terrain_tiles_layout(tmp_path):
+    """Terrain tiles for the 3D view: int16 metres, south to north, west to east, longitudes wrapped across 180."""
+    import terrain as TR
+    lon = np.linspace(-180, 180, int(360 / TR.D) + 1)[None, :]; lon_e = np.where(lon >= 0, lon, lon + 360)
+    bands = {r: np.linspace(60 - 30 * r, 90 - 30 * r, TR.N)[:, None] * 10 + lon_e for r in range(TR.ROWS)}   # z = 10 x lat + lon (0-360 E)
+    out = dict(TR.tiles_from_bands(bands)); assert len(out) == 72 and all(len(b) == TR.N * TR.N * 2 for b in out.values())
+    t = np.frombuffer(out["e_2_3.bin"], "<i2").reshape(TR.N, TR.N)                    # 0-30 N, 90-120 E
+    assert (t[0, 0], t[-1, 0], t[0, -1]) == (90, 300 + 90, 120)                       # south row first, west column first
+    t2 = np.frombuffer(out["e_2_6.bin"], "<i2").reshape(TR.N, TR.N)                   # 180-210 E, across the date line
+    assert (t2[0, 0], t2[0, -1]) == (180, 210)
