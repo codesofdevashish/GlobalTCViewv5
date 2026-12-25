@@ -10,6 +10,10 @@
   const HI = () => !!(window.I18N && window.I18N.lang === "hi");
   const T = (k, en, v = {}) => { let x = (window.I18N && window.I18N.lang === "hi" && window.I18N.t(k, v, "")) || en; for (const [a, b] of Object.entries(v)) x = x.split(`{${a}}`).join(b); return x; };
   const HALF = 15, VO = [-2e-4, 8e-4];
+  const LITE = !!(window.matchMedia && matchMedia("(pointer: coarse)").matches);
+  // free, keyless tile services (see About): AWS Terrain Tiles (terrarium PNG) and Sentinel-2 cloudless by EOX (non-commercial, attribution)
+  const AWS_TERRAIN = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
+  const EOX_S2 = (z, x, y) => `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/${z}/${y}/${x}.jpg`;
   let ui = null, viewer = null, cur = null, play = 0;
 
   function shell() {
@@ -25,9 +29,10 @@
         <input type="range" class="l3d-t" min="0" max="0" step="any" value="0">
         <output class="l3d-out"></output>
       </div>
-      <p class="l3d-msg" aria-live="polite"></p>`;
+      <p class="l3d-msg" aria-live="polite"></p>
+      <p class="l3d-attr"></p>`;
     document.body.append(box);
-    ui = { box, host: box.querySelector(".l3d-host"), h: box.querySelector("#l3d-h"), t: box.querySelector(".l3d-t"), out: box.querySelector(".l3d-out"),
+    ui = { box, attr: box.querySelector(".l3d-attr"), host: box.querySelector(".l3d-host"), h: box.querySelector("#l3d-h"), t: box.querySelector(".l3d-t"), out: box.querySelector(".l3d-out"),
            play: box.querySelector(".l3d-play"), msg: box.querySelector(".l3d-msg") };
     box.querySelector(".l3d-x").addEventListener("click", () => close());
     box.addEventListener("keydown", (e) => { if (e.key === "Escape" && !document.fullscreenElement && !box.querySelector(".s3d-skymode")) close(); });
@@ -97,8 +102,53 @@
     return { buf: buf.buffer, times: idx.map((i) => meta.times[i]) };
   }
 
-  // ---------------------------------------------------------------- terrain (NOAA ETOPO1 tiles from scripts/terrain.py) and place names
+  // ---------------------------------------------------------------- web-Mercator tiles read in the browser
+  function image(url, ms = 9000) {
+    return new Promise((ok, no) => { const im = new Image(); im.crossOrigin = "anonymous"; im.decoding = "async";
+      const t = setTimeout(() => { im.src = ""; no(new Error("timeout")); }, ms);
+      im.onload = () => { clearTimeout(t); ok(im); }; im.onerror = () => { clearTimeout(t); no(new Error(url)); }; im.src = url; });
+  }
+  function pixels(im) { const c = document.createElement("canvas"); c.width = im.naturalWidth; c.height = im.naturalHeight;
+    const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(im, 0, 0); return x.getImageData(0, 0, c.width, c.height); }
+  const mx = (lon, Z) => ((lon + 180) / 360) * Z;
+  const my = (lat, Z) => { const r = Math.max(-85, Math.min(85, lat)) * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * Z; };
+  async function mercator(url, z, clat, clon) {          // all tiles covering the box; returns px(lat, lon) -> [ImageData, x, y] in pixels
+    const Z = 2 ** z, x0 = Math.floor(mx(clon - HALF, Z)), x1 = Math.floor(mx(clon + HALF, Z)), y0 = Math.floor(my(clat + HALF, Z)), y1 = Math.floor(my(clat - HALF, Z));
+    const jobs = []; for (let y = Math.max(0, y0); y <= Math.min(Z - 1, y1); y++) for (let x = x0; x <= x1; x++) { const xx = ((x % Z) + Z) % Z;
+      jobs.push(image(url(z, xx, y)).then((im) => [`${xx}_${y}`, pixels(im)])); }
+    const T_ = Object.fromEntries(await Promise.all(jobs));
+    return (lat, lon) => { const fx = mx(lon, Z), fy = my(lat, Z), tx = ((Math.floor(fx) % Z) + Z) % Z, ty = Math.max(0, Math.min(Z - 1, Math.floor(fy))), d = T_[`${tx}_${ty}`];
+      if (!d) return null; return [d, (fx - Math.floor(fx)) * d.width, (fy - Math.floor(fy)) * d.height]; };
+  }
+  async function terrainAWS(clat, clon) {                 // AWS Terrain Tiles: elevation = R x 256 + G + B / 256 - 32768 (metres)
+    const z = LITE ? 4 : 5, n = LITE ? 121 : 181, d = 2 * HALF / (n - 1), at = await mercator(AWS_TERRAIN, z, clat, clon);
+    const elevPx = (D, x, y) => { x = Math.max(0, Math.min(D.width - 1, x)); y = Math.max(0, Math.min(D.height - 1, y)); const o = (y * D.width + x) * 4, p = D.data;
+      return p[o] * 256 + p[o + 1] + p[o + 2] / 256 - 32768; };
+    const elev = new Float32Array(n * n);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const r = at(clat - HALF + j * d, clon - HALF + i * d); if (!r) throw new Error("missing tile");
+      const [D, x, y] = r, x0 = Math.floor(x - 0.5), y0 = Math.floor(y - 0.5), fx = x - 0.5 - x0, fy = y - 0.5 - y0;
+      elev[j * n + i] = (elevPx(D, x0, y0) * (1 - fx) + elevPx(D, x0 + 1, y0) * fx) * (1 - fy) + (elevPx(D, x0, y0 + 1) * (1 - fx) + elevPx(D, x0 + 1, y0 + 1) * fx) * fy;
+    }
+    return { n, elev, src: "aws" };
+  }
+  async function satellite(clat, clon) {                  // Sentinel-2 cloudless: sampler (u, v) -> [r, g, b] in 0..1
+    const at = await mercator(EOX_S2, LITE ? 4 : 5, clat, clon);
+    return (u, v) => { const r = at(clat - HALF + v * 2 * HALF, clon - HALF + u * 2 * HALF); if (!r) return [0.1, 0.2, 0.3];
+      const [D, x, y] = r, o = (Math.min(D.height - 1, y | 0) * D.width + Math.min(D.width - 1, x | 0)) * 4; return [D.data[o] / 255, D.data[o + 1] / 255, D.data[o + 2] / 255]; };
+  }
+  async function placesIn(clat, clon) {                   // towns in the box, most important first
+    if (!window.WxMap || !window.WxMap.places) return [];
+    const P = await window.WxMap.places(), out = [];
+    for (const p of P || []) { if (Math.abs(p[1] - clat) > HALF || Math.abs(((p[2] - clon + 540) % 360) - 180) > HALF) continue;
+      out.push({ name: window.WxMap.placeName ? window.WxMap.placeName(p) : p[0], lat: p[1], lon: clon + (((p[2] - clon + 540) % 360) - 180), pop: p[4] || 0 });
+      if (out.length >= (LITE ? 30 : 60)) break; }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- terrain (AWS tiles first, then the site's own ETOPO1 tiles) and place names
   async function terrain(clat, clon) {
+    try { return await terrainAWS(clat, clon); } catch (e) { console.warn("3D view: AWS terrain unavailable, using the site's own tiles", e); }
     try {
       const m = await (await fetch("data/terrain/meta.json")).json(), d = m.d, n = Math.round(2 * HALF / d) + 1, tl = m.tile, tn = m.n;
       const where = (lat, lon) => { const r = Math.min(m.rows - 1, Math.max(0, Math.floor((90 - lat) / tl))), ln = ((lon % 360) + 360) % 360, c = Math.floor(ln / tl) % m.cols;
@@ -108,8 +158,8 @@
       const tiles = Object.fromEntries(await Promise.all([...keys].map(async (k) => { const r = await fetch(`data/terrain/e_${k}.bin`); if (!r.ok) throw new Error(k); return [k, new Int16Array(await r.arrayBuffer())]; })));
       const elev = new Float32Array(n * n);
       for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const [k, ty, tx] = where(clat - HALF + y * d, clon - HALF + x * d); elev[y * n + x] = tiles[k][ty * tn + tx]; }
-      return { n, elev };
-    } catch (e) { return null; }                          // no terrain yet: the floor stays flat
+      return { n, elev, src: "etopo" };
+    } catch (e) { return null; }                          // no terrain at all: the floor stays flat
   }
   async function placeAt(lat, lon) {                     // the nearest named place, "35 km NE of Shillong"
     if (!window.WxMap || !window.WxMap.places) return null;
@@ -142,7 +192,7 @@
     }
     u.msg.textContent = T("d3.loading", "Loading the 3D data…"); u.box._entry = entry;
     try {
-      const terr = terrain(clat, clon);
+      const terr = terrain(clat, clon), sat = satellite(clat, clon).catch(() => null), towns = placesIn(clat, clon).catch(() => []);
       const b = await build(meta, base, clat, clon, (k, n) => { u.msg.textContent = T("d3.loadingn", "Loading the 3D data… {k} of {n}", { k, n }); });
       cur = { times: b.times, ms: b.times.map((x) => Date.parse(x.time.replace("Z", ":00Z"))), at: 0 };
       cur.nowMs = cur.ms[Math.max(0, b.times.findIndex((x) => x.offset_h === 0))];
@@ -151,7 +201,12 @@
       if (!ok) throw new Error("load");
       u.t.min = cur.ms[0]; u.t.max = cur.ms[cur.ms.length - 1];
       setT(isFinite(ms) ? Math.min(Math.max(ms, cur.ms[0]), cur.ms[cur.ms.length - 1]) : cur.nowMs);
-      viewer.setTerrain(await terr);
+      const tr = await terr, sm = await sat;
+      if (tr) tr.sat = sm; viewer.setTerrain(tr); viewer.setPlaces(await towns);
+      const cred = [tr ? (tr.src === "aws" ? 'Terrain: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles</a>' : "Terrain: NOAA ETOPO1") : "",
+        tr && sm ? 'Imagery: <a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless - https://s2maps.eu</a> by <a href="https://eox.at" target="_blank" rel="noopener">EOX IT Services GmbH</a> (contains modified Copernicus Sentinel data 2024)' : "",
+        "Weather: NOAA GFS", "Places: Natural Earth"].filter(Boolean);
+      u.attr.innerHTML = cred.join(" · ");
       placeAt(clat, clon).then((t) => { if (t) u.h.textContent = T("d3.title2", "3D atmosphere around {p}, {q}", { p: `${Math.abs(clat)}° ${ns}, ${Math.abs(clon)}° ${ew}`, q: t }); });
       u.msg.textContent = ""; u.box.classList.remove("l3d-entering");
       if (entry) viewer.intro(); if (sky) viewer.sky(true, 0, 0, 0);

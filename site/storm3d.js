@@ -218,6 +218,8 @@
         <label><input type="checkbox" data-k="parts" checked> Wind particles</label>
         <label><input type="checkbox" data-k="stream"> Streamlines at <select data-k="slev" aria-label="Streamline height"></select></label>
         <label><input type="checkbox" data-k="floor" checked> Floor: wind speed at the lowest height</label>
+        <div class="s3d-seg s3d-floorseg" role="radiogroup" aria-label="Floor" hidden><label><input type="radio" name="s3d-floor" data-k="floorsat" value="sat" checked> Satellite</label><label><input type="radio" name="s3d-floor" data-k="floorsat" value="ter"> Terrain colours</label></div>
+        <label class="s3d-placerow" hidden><input type="checkbox" data-k="places" checked> Towns and cities</label>
         <p class="s3d-ph">Heights</p>
         <div class="s3d-rng"><span>Bottom</span><input type="range" data-k="kb" min="0" value="0" aria-label="Bottom height"><output data-o="kb"></output></div>
         <div class="s3d-rng"><span>Top</span><input type="range" data-k="kt" min="0" value="0" aria-label="Top height"><output data-o="kt"></output></div>
@@ -319,7 +321,7 @@
     function layout() {                                // box, floor and frame for the current height range
       const yb = yOf(pAt(S.kb)), yt = yOf(pAt(S.kt));
       frame.scale.set(2 * G.hx, yt - yb, 2 * G.hz); frame.position.set(0, (yb + yt) / 2, 0);
-      floor.scale.set(2 * G.hx, 2 * G.hz, 1); floor.position.set(0, yb - 0.002, 0); relief(yb);
+      floor.scale.set(2 * G.hx, 2 * G.hz, 1); floor.position.set(0, yb - 0.002, 0); relief(yb); buildPlaces();
       if (vol) { vol.scale.copy(frame.scale); vol.position.copy(frame.position);
         volMat.uniforms.bmin.value.set(-G.hx, yb, -G.hz); volMat.uniforms.bmax.value.set(G.hx, yt, G.hz); }
       orbit.ty = HOME.ty = (yb + yt) / 2; buildLabels(); S.built = ""; S.dirty = true;
@@ -503,21 +505,54 @@
       if (TER && TER.tex) TER.tex.dispose();
       if (!t) { TER = null; if (floor.geometry !== flatGeo) { floor.geometry.dispose(); floor.geometry = flatGeo; }
         if (vol) { volMat.uniforms.hasTerr.value = 0; volMat.depthTest = true; } S.built = ""; S.dirty = true; return; }
-      TER = { n: t.n, elev: t.elev };
+      TER = { n: t.n, elev: t.elev, sat: t.sat || null };
       if (floor.geometry !== flatGeo) floor.geometry.dispose();
       floor.geometry = new T.PlaneGeometry(1, 1, t.n - 1, t.n - 1);
-      const W = floorCv.width, base = new Float32Array(W * W * 3), tc = document.createElement("canvas"); tc.width = tc.height = W;
-      const tx = tc.getContext("2d"), img = tx.createImageData(W, W), px = 2 * S.hdr.half * 111.2e3 / W;   // metres per pixel
+      const W = floorCv.width, px = 2 * S.hdr.half * 111.2e3 / W;   // metres per pixel
+      TER.e = new Float32Array(W * W); TER.sh = new Float32Array(W * W);
       for (let py = 0; py < W; py++) for (let pxi = 0; pxi < W; pxi++) {
         const u = pxi / (W - 1), v = 1 - py / (W - 1), e = terrAt(u, v), du = 1 / (W - 1);
         const ex = (terrAt(Math.min(1, u + du), v) - terrAt(Math.max(0, u - du), v)) / (2 * px), ey = (terrAt(u, Math.min(1, v + du)) - terrAt(u, Math.max(0, v - du))) / (2 * px);
-        const k = e > 0 ? 18 : 3, nx = -ex * k, ny = -ey * k, nl = Math.hypot(nx, ny, 1), sh = (nx * -0.6 + ny * 0.6 + 0.75) / nl;   // light from the north-west
-        const c = hyps(e).map((x) => Math.max(0, Math.min(1, x * (0.55 + 0.6 * sh)))), q = (py * W + pxi) * 3, o = (py * W + pxi) * 4;
-        base[q] = c[0]; base[q + 1] = c[1]; base[q + 2] = c[2];
+        const k = e > 0 ? 18 : 3, nx = -ex * k, ny = -ey * k, nl = Math.hypot(nx, ny, 1);
+        TER.e[py * W + pxi] = e; TER.sh[py * W + pxi] = (nx * -0.6 + ny * 0.6 + 0.75) / nl;   // light from the north-west
+      }
+      q(".s3d-floorseg").hidden = !TER.sat; paintFloor(); layout();
+    }
+    function paintFloor() {                           // the floor's colours: the satellite image (if any) or terrain colours, hill-shaded
+      if (!TER) return;
+      const W = floorCv.width, base = new Float32Array(W * W * 3), tc = TER.skyCv || document.createElement("canvas"); tc.width = tc.height = W;
+      const tx = tc.getContext("2d"), img = tx.createImageData(W, W), useSat = TER.sat && S.floorSat !== false;
+      for (let py = 0; py < W; py++) for (let pxi = 0; pxi < W; pxi++) {
+        const k = py * W + pxi, sh = TER.sh[k], q3 = k * 3, o = k * 4;
+        const c = useSat ? TER.sat(pxi / (W - 1), 1 - py / (W - 1)).map((x) => Math.max(0, Math.min(1, x * (0.78 + 0.32 * sh))))
+                         : hyps(TER.e[k]).map((x) => Math.max(0, Math.min(1, x * (0.55 + 0.6 * sh))));
+        base[q3] = c[0]; base[q3 + 1] = c[1]; base[q3 + 2] = c[2];
         img.data[o] = c[0] * 255; img.data[o + 1] = c[1] * 255; img.data[o + 2] = c[2] * 255; img.data[o + 3] = 255;
       }
-      tx.putImageData(img, 0, 0); TER.base = base; TER.skyTex = new T.CanvasTexture(tc);
-      layout();
+      tx.putImageData(img, 0, 0); TER.base = base; TER.skyCv = tc;
+      if (TER.skyTex) TER.skyTex.needsUpdate = true; else TER.skyTex = new T.CanvasTexture(tc);
+      S.built = ""; S.dirty = true;
+    }
+    // towns and cities on the floor (live-map box): a dot for each, names for the largest; hidden behind mountains
+    const placesG = new T.Group(); root.add(placesG); let PLACES = [];
+    function dot(color) { const c = document.createElement("canvas"); c.width = c.height = 32; const x = c.getContext("2d");
+      x.fillStyle = color; x.strokeStyle = "rgba(0,0,0,.65)"; x.lineWidth = 4; x.beginPath(); x.arc(16, 16, 9, 0, 7); x.fill(); x.stroke(); return new T.CanvasTexture(c); }
+    const DOT = { big: null, small: null };
+    function setPlaces(list) { PLACES = list || []; q(".s3d-placerow").hidden = !PLACES.length; buildPlaces(); }
+    function buildPlaces() {
+      placesG.children.slice().forEach((c) => { placesG.remove(c); if (c.material) { if (c.material.map && c.userData.own) c.material.map.dispose(); c.material.dispose(); } });
+      if (!S.hdr || !PLACES.length || S.show.places === false) return;
+      if (!DOT.big) { DOT.big = dot("#ffffff"); DOT.small = dot("#ffd27a"); }
+      const h = S.hdr, c0 = h.centres[S.s0], yb = yOf(pAt(S.kb)), sky = !!S.sky;
+      PLACES.forEach((p, i) => {
+        const u = (p.lon - (c0[1] - h.half)) / (2 * h.half), v = (p.lat - (c0[0] - h.half)) / (2 * h.half); if (u < 0 || u > 1 || v < 0 || v > 1) return;
+        const e = TER ? Math.max(0, terrAt(u, v)) : 0, y = yb - 0.002 + Math.max(0, (TER ? yOfH(e) : 0) - yb) + 0.006, x = (u * 2 - 1) * G.hx, z = -(v * 2 - 1) * G.hz;
+        const d = new T.Sprite(new T.SpriteMaterial({ map: p.name && i < (LITE ? 8 : 14) ? DOT.big : DOT.small, transparent: true, depthTest: true, depthWrite: false, sizeAttenuation: true }));
+        const ds = sky ? 0.004 : 0.022; d.scale.set(ds, ds, 1); d.position.set(x, y, z); d.renderOrder = 8; placesG.add(d);
+        if (i < (LITE ? 8 : 14) && p.name) { const s = sprite(p.name, sky ? 0.012 : 0.042, "#ffffff"); s.material.depthTest = true; s.userData.own = true;
+          s.position.set(x + (sky ? 0.004 : 0.016), y + (sky ? 0.002 : 0.004), z); placesG.add(s); }
+      });
+      S.dirty = true;
     }
     // tap the floor: what is there
     const ray = new T.Raycaster(), ndc = new T.Vector2();
@@ -618,7 +653,7 @@
       if (LITE) renderer.setPixelRatio(1);                     // phones: the sky fills every pixel with cloud, so draw fewer of them
       if (vol) { volMat.uniforms.ys.value = SKY.ys; volMat.uniforms.skyFade.value = 1; }
       q(".s3d-skyhud").hidden = false; q('[data-a="sky"]').setAttribute("aria-pressed", "true"); host.classList.add("s3d-skymode");
-      skyVis(); skyLight(); placeSky();
+      skyVis(); skyLight(); buildPlaces(); placeSky();
     }
     function exitSky() {
       if (!S.sky) return; S.sky = false; SKY.push = 0; root.scale.y = 1;
@@ -629,7 +664,7 @@
       q(".s3d-skyhud").hidden = true; q('[data-a="sky"]').setAttribute("aria-pressed", "false"); host.classList.remove("s3d-skymode");
       frame.visible = labels.visible = true; floor.visible = S.show.floor; stream.visible = plane.visible = S.show.stream; parts.visible = S.show.parts;
       floor.material.map = floorTex; floor.material.needsUpdate = true;
-      orbit.tx = SKY.x * 0.6; orbit.tz = SKY.z * 0.6; orbit.dist = 1.9; placeCam();
+      orbit.tx = SKY.x * 0.6; orbit.tz = SKY.z * 0.6; orbit.dist = 1.9; buildPlaces(); placeCam();
     }
     function skyVis() {                               // from the ground the particles look like rain; the relief stays as the ground around you
       if (!S.sky) return; frame.visible = labels.visible = plane.visible = stream.visible = parts.visible = false;
@@ -743,7 +778,7 @@
     const out = (k, v) => { const o = q(`[data-o="${k}"]`); if (o) o.textContent = v; };
     host.querySelector(".s3d-panel").addEventListener("input", (e) => {
       const el = e.target, k = el.dataset.k; if (!k || !S.hdr) return;
-      if (el.type === "checkbox") S.show[k] = el.checked;
+      if (el.type === "checkbox") { S.show[k] = el.checked; if (k === "places") buildPlaces(); }
       else if (k === "style") setStyle(el.value);
       else if (k === "kb" || k === "kt") {
         let kb = +q('[data-k="kb"]').value, kt = +q('[data-k="kt"]').value;
@@ -755,6 +790,7 @@
       else if (k === "vth") { S.vth = el.value / 100; out("vth", `${el.value} % of peak`); }
       else if (k === "wth") { S.wth = el.value / 10; out("wth", `${S.wth.toFixed(1)} Pa/s`); }
       else if (k === "rth") { S.rth = +el.value; out("rth", `${el.value} %`); out("rh", el.value); }
+      else if (k === "floorsat") { S.floorSat = el.value === "sat"; paintFloor(); }
       else if (k === "cth") { S.cth = el.value / 100; out("cth", `${S.cth.toFixed(2)} g/kg`); cloudText(); }
       else if (k === "pspd") { S.pspd = +el.value; out("pspd", `×${el.value}`); }
       floor.visible = S.show.floor; parts.visible = S.show.parts; stream.visible = plane.visible = S.show.stream; skyVis();
@@ -816,7 +852,7 @@
     const api = {
       async load(url, buf) {                           // buf: an ArrayBuffer already in memory (the live map builds its own box)
         if (api.url === url && S.hdr) return true;
-        exitSky(); setTerrain(null); q(".s3d-info").hidden = true;
+        exitSky(); setTerrain(null); PLACES = []; buildPlaces(); q(".s3d-info").hidden = true;
         api.url = url; S.hdr = null; q(".s3d-msg").hidden = false; q(".s3d-msg").textContent = "Loading the 3D structure…";
         try {
           if (!buf) { const r = await fetch(url); if (!r.ok) throw new Error(r.status); buf = await r.arrayBuffer(); }
@@ -841,7 +877,7 @@
       setTime(ms) { if (S.autoT != null) return; S.ms = ms; applyTime(); kick(); },
       setVideo(url, name) { const a = q(".s3d-dl"); a.hidden = !url; if (url) { a.href = url; a.download = `${(name || "storm").replace(/[^A-Za-z0-9_-]+/g, "_")}_3D_video.mp4`; } opts.name = name || opts.name; },
       fullscreen(on) { full(on); },
-      setTerrain(t) { setTerrain(t); },
+      setTerrain(t) { setTerrain(t); }, setPlaces(list) { setPlaces(list); },
       intro() {                                        // arriving from the globe: start looking straight down, then tilt to show the 3D
         exitSky(); Object.assign(orbit, { az: 0, el: 1.5, dist: 3.2, tx: 0, tz: 0 }); placeCam(); const t0 = performance.now();
         const go = (now) => { const k = Math.min(1, (now - t0) / 1400), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;

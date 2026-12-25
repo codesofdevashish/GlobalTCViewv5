@@ -221,15 +221,15 @@
       wx = window.WxMap.create($("#wx"), { onPick: info, onStorm: (k) => stormPanel(k), onTown: townPopup, onAOD: () => legend() });
       try {
         const meta = await wx.load("data/wx/"); GFS_META = meta;
-        $("#d3-row").hidden = !(meta.d3 && meta.d3.times && meta.d3.times.length && window.Storm3D);   // the optional 3D view needs its tiles
+        $("#d3-row").hidden = false; $("#d3-open").hidden = !(meta.d3 && meta.d3.times && meta.d3.times.length && window.Storm3D);   // the 3D box needs its tiles
         const sl = $("#lv"); sl.max = meta.levels.length - 1; sl.value = Math.max(0, meta.levels.indexOf(850));
         const tm = $("#tm"), times = meta.times || []; tm.max = Math.max(0, times.length - 1); tm.value = meta.now || 0; $(".timebar").hidden = times.length < 2; timeLabel();
         $("#wx-time").textContent = t("map.time", { t: when(toMs(meta.cycle)) });
         const ageH = (Date.now() - toMs(meta.cycle)) / 36e5;
         if (ageH > 30) { $("#wx-time").append(el("strong", { class: "stale", text: ` ${t("map.stale", { h: Math.round(ageH / 24) })}` })); }
         if (window.Wx3D) wx3 = window.Wx3D.create($("#wx3d"), wx, { onPick: info, onStorm: (k) => stormPanel(k),
-          deepZoom: () => deepOn() && !!(GFS_META && GFS_META.d3 && GFS_META.d3.times && GFS_META.d3.times.length) && !(window.Live3D && window.Live3D.open_),
-          onDeepZoom: ([lat, lon]) => open3D({ lat, lon, entry: true }) });
+          deepZoom: () => deepOn() && !(window.CloseUp && window.CloseUp.open_) && !(window.Live3D && window.Live3D.open_),
+          onDeepZoom: ([lat, lon]) => openCloseUp({ lat, lon }) });
         if (wx3) { await wx3.set("level", meta.levels[+sl.value]); } else { MODE = "2d"; $(".viewseg").hidden = true; $("#stack-row").hidden = true; }
       } catch (e) { $("#wx-time").textContent = t("map.notyet"); MODE = "2d"; }
       both((m) => m.setStorms(stormList())); if (CLIMO && CLIMO.climate) wx.setClimate(CLIMO.climate);
@@ -360,14 +360,25 @@
     both((x) => x.pause && x.pause(true));
     window.Live3D.open({ lat: c[0], lon: c[1], ms, meta: GFS_META, base: "data/wx/", sky: !!opt.sky, entry: !!opt.entry,
       onClose: (r = {}) => {
-        both((x) => x.pause && x.pause(false));
+        if (!(window.CloseUp && window.CloseUp.open_)) both((x) => x.pause && x.pause(false));   // the close-up map may still be over the globe
         if (r.viaZoom && wx3) wx3.zoomTo(1.42);                                            // back on the globe, a little above where the 3D view begins
         const mt = wx.meta(); if (isFinite(r.ms) && mt && mt.times && mt.times.length) {     // keep the time you were looking at
           let i = 0; mt.times.forEach((x, k) => { if (Math.abs(toMs(x.time) - r.ms) < Math.abs(toMs(mt.times[i].time) - r.ms)) i = k; });
           if (i !== +$("#tm").value) goTime(i);
         } } });
   }
-  $("#d3-open").addEventListener("click", () => open3D());
+  $("#d3-open").addEventListener("click", () => { const m = window.CloseUp && window.CloseUp.open_ && window.CloseUp.map; if (m) { const c = m.getCenter(); open3D({ lat: c.lat, lon: c.lng }); } else open3D(); });
+  // ---- close-up map (closeup.js + vendor/maplibre, loaded on first use): terrain, streets, buildings, with this map's weather on top
+  async function openCloseUp(opt = {}) {
+    await initMap(); if (!wx) return;
+    const c = opt.lat != null ? [opt.lat, opt.lon] : MODE === "3d" && wx3 ? wx3.centre() : (wx.getView ? ((g) => [g.lat, g.lon])(wx.getView()) : [15, 88]);
+    try { if (!window.CloseUp) await loadScript("closeup.js"); } catch (e) { return; }
+    both((x) => x.pause && x.pause(true)); $("#centre-read").hidden = true; document.body.classList.add("cu-on");
+    window.CloseUp.open({ host: $("#view-map"), lat: c[0], lon: c[1], wx, onPick: info, onBox: (lat, lon) => open3D({ lat, lon }),
+      onClose: (r) => { document.body.classList.remove("cu-on"); both((x) => x.pause && x.pause(false));
+        if (wx3 && MODE === "3d") { wx3.focus(r.lon, r.lat); wx3.zoomTo(1.42); } else if (wx && wx.focus) wx.focus(r.lon, r.lat); } });
+  }
+  $("#cu-open").addEventListener("click", () => openCloseUp());
   let MODEL = "gfs";
   async function setModel(m) {
     await initMap(); if (!wx || m === MODEL) return; const keep = MODEL;
@@ -709,6 +720,6 @@
     flow: async (v) => { await initMap(); const f = $(`input[name="flow"][value="${v}"]`); if (f) { f.checked = true; f.dispatchEvent(new Event("change")); } },
     overlay: async (ov) => { await initMap(); const c = $(`.chip[data-ov="${ov}"]`); if (c && c.getAttribute("aria-pressed") !== "true") c.click(); },
     focus: async (lon, lat, k) => { await initMap(); both((m) => m.focus(lon, lat, k || 1.8)); },
-    open3D,
+    open3D, openCloseUp,
   };
 })();
