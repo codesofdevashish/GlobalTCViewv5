@@ -7,6 +7,9 @@ Files (one byte per grid point; value = lo + b/254 * (hi - lo); 255 = missing; f
   public/data/wx/meta.json          times, levels, field lists and ranges
   public/data/wx/t<i>_sfc.bin       mslp, pwat, sst, u10, v10, cape, rain6 (6-hour rain; forecasts only)
   public/data/wx/t<i>_l<p>.bin      u, v, hgt, rh, tmp at p hPa
+  public/data/wx/t<i>_3d_<r>_<c>.bin  for the optional 3D view: u, v, w, rh at the 10 heights of D3_LEVELS, then sst and land,
+                                    on a 31 x 31 tile of 30 x 30 degrees (row r from 90 N, column c from 0 E; south to north, west to east).
+                                    About 40 kB each; the browser loads only the four tiles around the place being viewed.
 Grid: 181 x 360, row 0 = 90 N, column 0 = 0 E. About 2.5 MB per time step, 20 MB in all.
 """
 import json, os
@@ -15,6 +18,11 @@ import pandas as pd
 import requests
 
 LEVELS = [1000, 850, 700, 500, 300, 200]
+D3_LEVELS = [1000, 925, 850, 700, 600, 500, 400, 300, 250, 200]           # the optional 3D view: four more heights, its own small files
+D3_EXTRA = [p for p in D3_LEVELS if p not in LEVELS]
+D3_TILE, D3_N = 30, 31
+D3_VARS = [("u", -80.0, 80.0), ("v", -80.0, 80.0), ("w", -4.0, 2.0), ("rh", 0.0, 100.0)]
+D3_SFC = [("sst", -2.0, 34.0), ("land", 0.0, 1.0)]
 SOURCES = ["https://noaa-gfs-bdp-pds.s3.amazonaws.com", "https://nomads.ncep.noaa.gov/pub/data/nccf/com/gfs/prod"]   # NOAA's AWS mirror first: no throttling
 _BLOCKED = set()                                     # servers that redirected or throttled us: skipped for the rest of the run
 NY, NX = 181, 360
@@ -265,12 +273,48 @@ def write_time(fields, i, out):
     sfc.update(cw300=cw.get(300, miss), cw200=cw.get(200, miss))
     blob = b"".join(_q(sfc[k], *RANGES[k], mask=(land | (sfc["sst"] < -2.5)) if k == "sst" else None) for k in SFC)
     open(os.path.join(out, f"t{i}_sfc.bin"), "wb").write(blob)
+    try: write_3d_tiles(g, sfc["sst"], land, i, out)
+    except Exception as e: print(f"::warning::3D tiles skipped for step {i} ({type(e).__name__}: {e})")
     for p in LEVELS:
         lv = dict(u=g(("UGRD", f"{p} mb")), v=g(("VGRD", f"{p} mb")), hgt=g(("HGT", f"{p} mb")), rh=g(("RH", f"{p} mb")), tmp=g(("TMP", f"{p} mb")) - 273.15,
                   w=g(("VVEL", f"{p} mb")))
         rng = dict(RANGES, hgt=HGT_R[p], tmp=TMP_R[p])
         open(os.path.join(out, f"t{i}_l{p}.bin"), "wb").write(b"".join(_q(lv[k], *rng[k]) for k in LEV))
     return int(np.isfinite(sfc["mslp"]).any())
+
+
+def _fill_levels(stack, levels):
+    """Fill a height that is missing everywhere by interpolating in log-pressure between the nearest heights that exist."""
+    ok = [k for k in range(len(levels)) if np.isfinite(stack[k]).any()]
+    if not ok: return stack
+    lp = np.log(np.asarray(levels, float))
+    for k in range(len(levels)):
+        if k in ok: continue
+        lo = [j for j in ok if j < k]; hi = [j for j in ok if j > k]
+        if lo and hi:
+            a, b = lo[-1], hi[0]; f = (lp[k] - lp[a]) / (lp[b] - lp[a]); stack[k] = stack[a] + (stack[b] - stack[a]) * f
+        else: stack[k] = stack[(lo or hi)[-1 if lo else 0]]
+    return stack
+
+
+def write_3d_tiles(g, sst, land, i, out):
+    """Small tiles for the optional 3D view (see the module notes). Written only when the winds exist at most heights."""
+    for f in os.listdir(out):                                 # never leave an older run's tiles for this step
+        if f.startswith(f"t{i}_3d_"): os.remove(os.path.join(out, f))
+    have = [p for p in D3_LEVELS if np.isfinite(g(("UGRD", f"{p} mb"))).any()]
+    if len(have) < 6: return 0
+    key = dict(u="UGRD", v="VGRD", w="VVEL", rh="RH")
+    full = {k: _fill_levels(np.stack([g((key[k], f"{p} mb")) for p in D3_LEVELS]).astype("float64"), D3_LEVELS) for k, _, _ in D3_VARS}
+    sfc = dict(sst=np.where(land, np.nan, sst), land=land.astype(float))
+    n, T = D3_N, D3_TILE
+    for r in range(NY // T):                                  # 6 rows of tiles (the last one ends at 90 S)
+        rows = np.arange(r * T, r * T + n)[::-1]              # south to north
+        for c in range(NX // T):
+            cols = np.arange(c * T, c * T + n) % NX
+            parts = [_q(full[k][:, rows][:, :, cols], lo, hi) for k, lo, hi in D3_VARS]
+            parts += [_q(sfc[k][rows][:, cols], lo, hi) for k, lo, hi in D3_SFC]
+            open(os.path.join(out, f"t{i}_3d_{r}_{c}.bin"), "wb").write(b"".join(parts))
+    return 1
 
 
 def build(public, latest=None, sess=None):
@@ -280,6 +324,7 @@ def build(public, latest=None, sess=None):
     inst = lambda fh: {"anl"} if fh == 0 else {f"{fh} hour fcst"}
     def want(fh):
         w = [(v, f"{p} mb", inst(fh)) for p in LEVELS for v in ("UGRD", "VGRD", "HGT", "RH", "TMP", "VVEL")]
+        w += [(v, f"{p} mb", inst(fh)) for p in D3_EXTRA for v in ("UGRD", "VGRD", "RH", "VVEL")]      # the optional 3D view
         w += [(v, l, inst(fh)) for v, l in [("PRMSL", "mean sea level"), ("PWAT", "entire atmosphere (considered as a single layer)"), ("TMP", "surface"),
                                             ("LAND", "surface"), ("UGRD", "10 m above ground"), ("VGRD", "10 m above ground"), ("CAPE", "surface"),
                                             ("TMP", "2 m above ground"), ("RH", "2 m above ground")]]
@@ -337,8 +382,12 @@ def build(public, latest=None, sess=None):
     meta = dict(cycle=cyc0.strftime("%Y-%m-%dT%H:%MZ"), times=times, now=[t["offset_h"] for t in times].index(0) if any(t["offset_h"] == 0 for t in times) else 0,
                 levels=LEVELS, sfc=SFC, lev=LEV, grid=dict(ny=NY, nx=NX, lat0=90, lon0=0, d=1),
                 ranges=dict({k: list(v) for k, v in RANGES.items()}, **{f"hgt{p}": list(HGT_R[p]) for p in LEVELS}, **{f"tmp{p}": list(TMP_R[p]) for p in LEVELS}),
-                source="NOAA GFS 1-degree analyses and forecasts", format="bin-v2")
+                source="NOAA GFS 1-degree analyses and forecasts", format="bin-v2",
+                d3=dict(levels=D3_LEVELS, tile=D3_TILE, n=D3_N, rows=NY // D3_TILE, cols=NX // D3_TILE,
+                        vars=[dict(name=k, lo=lo, hi=hi) for k, lo, hi in D3_VARS], sfc=[dict(name=k, lo=lo, hi=hi) for k, lo, hi in D3_SFC],
+                        times=[k for k in range(len(times)) if os.path.exists(os.path.join(out, f"t{k}_3d_0_0.bin"))]))
     json.dump(meta, open(os.path.join(out, "meta.json"), "w"))
     for f in os.listdir(out):                                                   # remove files from the older format
         if f.endswith(".json") and f != "meta.json": os.remove(os.path.join(out, f))
+        elif "_3d_" in f and int(f[1:f.index("_")]) >= len(times): os.remove(os.path.join(out, f))   # tiles left from a longer run
     return meta
