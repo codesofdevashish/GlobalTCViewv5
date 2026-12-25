@@ -112,6 +112,7 @@ def test_contrail_cocip_runs_on_gfs_layout():
 def test_storm_3d_cube_export(tmp_path):
     """The storm-following 3D file: header, layout, values decoded within one 8-bit step, cyclonic vorticity at the centre."""
     import json, struct
+    pytest = __import__("pytest"); pytest.importorskip("xarray")
     import pandas as pd, xarray as xr
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     import tc3d.cube as CUBE
@@ -150,9 +151,10 @@ def test_storm_3d_cube_export(tmp_path):
 
 def test_gfs_steps_kept_between_days(tmp_path, monkeypatch):
     """Whole-life videos: analysis steps are processed once and reused on later days, even after the domain grows."""
+    pytest = __import__("pytest")
+    for m in ("xarray", "netCDF4", "matplotlib", "skimage", "PIL"): pytest.importorskip(m)   # the 3D video renderer's own needs
     import pandas as pd, xarray as xr
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    pytest = __import__("pytest"); pytest.importorskip("netCDF4")
     import tc3d.render as R
     calls = []
     def fake_read(path):
