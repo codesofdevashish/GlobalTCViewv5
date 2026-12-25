@@ -65,12 +65,17 @@
   uniform sampler3D tA, tB; uniform float mixT, H, lnTop, pBot, pSpan, steps, mode, time; uniform vec3 bmin, bmax; uniform vec2 half_;
   uniform vec3 thr, on; uniform vec4 rng; uniform vec3 lightDir;
   uniform float ys, skyFade, bright; uniform vec3 sunCol, skyCol, haze;   // sky view only: 1, 0, 1 and the usual colours otherwise
+  uniform sampler2D terr; uniform float hasTerr;                            // live-map box only: ground height (y / H), 0 = flat
+  float terrY(vec3 p) { return texture(terr, vec2(p.x / (2.0 * half_.x) + 0.5, -p.z / (2.0 * half_.y) + 0.5)).r * H; }
   in vec3 vW; out vec4 fragColor;
   vec3 tc(vec3 p) { float pr = pBot * exp(-p.y / H * lnTop); return vec3(p.x / (2.0 * half_.x) + 0.5, -p.z / (2.0 * half_.y) + 0.5, (pBot - pr) / pSpan); }
   vec4 smp(vec3 p) { vec3 c = tc(p); return mix(texture(tA, c), texture(tB, c), mixT); }
   vec3 fld(vec4 s) { float k = 255.0 / 254.0;
     return vec3((rng.x + s.r * k * (rng.y - rng.x)) * 1e5, -(rng.z + s.g * k * (rng.w - rng.z)), s.b * k * 100.0); }
   float ch(vec3 p, int i) { vec4 s = smp(p); if (s.a < 0.5) return -1e4; vec3 f = fld(s) - thr; return i == 0 ? f.x : (i == 1 ? f.y : f.z); }
+  // each feature has its own colour, lighter higher up (the hPa axis gives the heights); the rainbow is kept for wind speed
+  vec3 vortexC(float h) { return mix(vec3(0.42, 0.14, 0.62), vec3(0.93, 0.62, 1.00), h); }    // violet
+  vec3 moistC(float h) { return mix(vec3(0.55, 0.63, 0.74), vec3(0.97, 0.98, 1.00), h); }     // cloud grey to white
   vec3 jet(float x) { x = clamp(x, 0.0, 1.0);
     vec3 c = mix(vec3(0.10, 0.20, 0.85), vec3(0.05, 0.60, 0.95), smoothstep(0.0, 0.2, x));
     c = mix(c, vec3(0.25, 0.85, 0.65), smoothstep(0.2, 0.4, x)); c = mix(c, vec3(0.75, 0.90, 0.25), smoothstep(0.4, 0.55, x));
@@ -105,6 +110,7 @@
     for (int i = 0; i < 400; i++) {
       if (float(i) >= steps || acc.a > 0.98) break;
       float t = tn + jit + float(i) * dt; vec3 p = ro + rd * t;
+      if (hasTerr > 0.5 && p.y < terrY(p)) break;               // the ray has reached the ground
       if (mode < 0.5) {                                        // ---- clouds
         float far = skyFade * smoothstep(0.30, 0.92, length((p - ro).xz));   // sky view: clouds melt into the haze towards the horizon
         float d = dens(p) * on.z * (1.0 - far);
@@ -122,7 +128,7 @@
         if (on.x > 0.5 || on.y > 0.5) {                         // optional see-through shells in cloud mode
           vec4 s = smp(p);
           if (s.a > 0.5) { vec3 f = fld(s) - thr; float g = 0.0; vec3 c = vec3(0.0);
-            if (on.x > 0.5 && f.x > 0.0) { g = 0.05; c = jet(clamp(p.y / H, 0.0, 1.0)); }
+            if (on.x > 0.5 && f.x > 0.0) { g = 0.05; c = vortexC(clamp(p.y / H, 0.0, 1.0)); }
             if (on.y > 0.5 && f.y > 0.0) { g = 0.06; c = vec3(1.0, 0.55, 0.25); }
             if (g > 0.0) { acc.rgb += (1.0 - acc.a) * g * c; acc.a += (1.0 - acc.a) * g; } }
         }
@@ -141,7 +147,7 @@
         vec3 n = length(g) > 1e-6 ? -normalize(g) : -rd;
         if (dot(n, rd) > 0.0) n = -n;
         float hy = clamp(q.y / H, 0.0, 1.0);
-        vec3 col = k == 1 ? mix(vec3(1.0, 0.42, 0.24), vec3(1.0, 0.85, 0.30), hy) : jet(hy);
+        vec3 col = k == 1 ? mix(vec3(1.0, 0.42, 0.24), vec3(1.0, 0.85, 0.30), hy) : (k == 0 ? vortexC(hy) : moistC(hy));
         float alpha = k == 0 ? 1.0 : (k == 1 ? 0.85 : 0.62);
         float dif = max(dot(n, lightDir), 0.0), rim = pow(1.0 - abs(dot(n, rd)), 2.0);
         vec3 sh = col * (0.38 + 0.72 * dif) + 0.18 * rim;
@@ -185,6 +191,7 @@
         <button type="button" data-a="side" title="Look from the side">Side</button>
         <button type="button" data-a="sky" aria-pressed="false" title="Stand on the surface and look at the sky (or zoom all the way in)">☁ <i>Sky</i></button>
       </div>
+      <div class="s3d-info" hidden role="status"><button type="button" class="s3d-info-x" aria-label="Close">×</button><div class="s3d-info-b"></div></div>
       <div class="s3d-skyhud" hidden><span class="s3d-skytxt"></span><button type="button" data-a="unsky">Back to 3D</button></div>
       <div class="s3d-tools" role="toolbar" aria-label="View tools">
         <button type="button" data-a="legend" aria-pressed="true" title="Show or hide the legend" aria-label="Legend"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h3M4 12h3M4 18h3M10 6h10M10 12h10M10 18h10"/></svg></button>
@@ -256,7 +263,8 @@
         steps: { value: LITE ? 96 : 170 }, bmin: { value: new T.Vector3() }, bmax: { value: new T.Vector3() }, half_: { value: new T.Vector2(1, 1) },
         thr: { value: new T.Vector3(30, 1.2, 90) }, on: { value: new T.Vector3(0, 0, 1) }, rng: { value: new T.Vector4() }, mode: { value: 0 }, time: { value: 0 }, hasCW: { value: 0 }, cwHi: { value: 3e-3 }, cth: { value: 0.05 },
         lightDir: { value: new T.Vector3(0.4, 0.8, 0.45).normalize() }, ys: { value: 1 }, skyFade: { value: 0 }, bright: { value: 1 },
-        sunCol: { value: new T.Vector3(1.0, 0.97, 0.92) }, skyCol: { value: new T.Vector3(0.50, 0.60, 0.74) }, haze: { value: new T.Vector3(0.6, 0.7, 0.8) } } }) : null;
+        sunCol: { value: new T.Vector3(1.0, 0.97, 0.92) }, skyCol: { value: new T.Vector3(0.50, 0.60, 0.74) }, haze: { value: new T.Vector3(0.6, 0.7, 0.8) },
+        terr: { value: null }, hasTerr: { value: 0 } } }) : null;
     const vol = gl2 ? new T.Mesh(boxGeo, volMat) : null; if (vol) { vol.renderOrder = 3; root.add(vol); }
     const floorCv = document.createElement("canvas"); floorCv.width = floorCv.height = LITE ? 256 : 384;
     const floorTex = new T.CanvasTexture(floorCv);
@@ -311,7 +319,7 @@
     function layout() {                                // box, floor and frame for the current height range
       const yb = yOf(pAt(S.kb)), yt = yOf(pAt(S.kt));
       frame.scale.set(2 * G.hx, yt - yb, 2 * G.hz); frame.position.set(0, (yb + yt) / 2, 0);
-      floor.scale.set(2 * G.hx, 2 * G.hz, 1); floor.position.set(0, yb - 0.002, 0);
+      floor.scale.set(2 * G.hx, 2 * G.hz, 1); floor.position.set(0, yb - 0.002, 0); relief(yb);
       if (vol) { vol.scale.copy(frame.scale); vol.position.copy(frame.position);
         volMat.uniforms.bmin.value.set(-G.hx, yb, -G.hz); volMat.uniforms.bmax.value.set(G.hx, yt, G.hz); }
       orbit.ty = HOME.ty = (yb + yt) / 2; buildLabels(); S.built = ""; S.dirty = true;
@@ -348,8 +356,9 @@
         const g = (A) => (A[j * nx + i] * (1 - fx) + A[j * nx + i + 1] * fx) * (1 - fy) + (A[(j + 1) * nx + i] * (1 - fx) + A[(j + 1) * nx + i + 1] * fx) * fy;
         const s = Math.max(0, g(sp)), l = g(land), o = (py * W + px) * 4, x = Math.min(1, s / vmax), c = jet(x), a = Math.min(1, Math.max(0, (s - 12) / 25));
         let R = 0.03 + 0.04 * x, Gc = 0.10 + 0.10 * x, B = 0.20 + 0.12 * x;          // deep ocean, a little lighter where windy
+        if (TER) { const q = (py * W + px) * 3; R = TER.base[q]; Gc = TER.base[q + 1]; B = TER.base[q + 2]; }   // relief colours and hill shading
         R += (c[0] - R) * a * 0.9; Gc += (c[1] - Gc) * a * 0.9; B += (c[2] - B) * a * 0.9;   // gale-force and stronger winds glow
-        if (l > 0.5) { R = 0.24; Gc = 0.21; B = 0.15; }
+        if (l > 0.5 && !TER) { R = 0.24; Gc = 0.21; B = 0.15; }
         img.data[o] = 255 * R; img.data[o + 1] = 255 * Gc; img.data[o + 2] = 255 * B; img.data[o + 3] = 255;
       }
       x.putImageData(img, 0, 0);
@@ -450,20 +459,103 @@
       const bar = (title, bg, ticks, unit = "") => `<div class="lg-row"><span class="lg-t">${title}</span><span class="lg-bar" style="background:${bg}"></span>
         <span class="lg-ticks">${ticks.map(([f, t]) => `<i style="left:${(f * 100).toFixed(1)}%">${t}</i>`).join("")}${unit ? `<em>${unit}</em>` : ""}</span></div>`;
       const sw = (title, bg) => `<div class="lg-row lg-sw"><span class="lg-dot" style="background:${bg}"></span><span class="lg-t">${title}</span></div>`;
-      const hp = [1000, 700, 500, 300, 200].filter((p) => p <= h.levels[0] && p >= h.levels[h.levels.length - 1]).map((p) => [frac(p), p]);
       if (S.show.cloud && S.style === "clouds")
         L.push(h.hasCW ? bar("Cloud water + ice", "linear-gradient(90deg,rgba(120,140,165,.25),#9aa8ba,#ffffff)", [[0, (S.cth * 0.35).toFixed(2)], [0.25, S.cth.toFixed(2)], [1, (S.cth * 3).toFixed(2)]], "g/kg")
                        : bar("Cloud: humidity", "linear-gradient(90deg,rgba(120,140,165,.25),#9aa8ba,#ffffff)", [[0, S.rth - 12], [0.57, S.rth], [1, S.rth + 9]], "%"));
-      if (S.style === "structure" && (S.show.col || S.show.cloud)) L.push(bar("Surface height", grad(jet), hp, "hPa"));
-      if (S.show.col) L.push(sw(`Vortex column: spin ≥ ${Math.round(Math.max(8, S.vth * vmax * 1e5))} × 10⁻⁵ s⁻¹`, grad(jet, 6)));
+      if (S.show.col) L.push(sw(`Vortex column: spin ≥ ${Math.round(Math.max(8, S.vth * vmax * 1e5))} × 10⁻⁵ s⁻¹`, "linear-gradient(90deg,#6b249e,#ed9eff)"));
       if (S.show.up) L.push(sw(`Rising air: ≥ ${S.wth.toFixed(1)} Pa/s upward`, "linear-gradient(90deg,#ff6b3d,#ffd94d)"));
-      if (S.show.cloud && S.style === "structure") L.push(sw(h.hasCW ? `Cloud: water + ice ≥ ${S.cth.toFixed(2)} g/kg` : `Moist air: humidity ≥ ${S.rth} %`, "linear-gradient(90deg,#1a33d9,#40d9a6,#fac926,#d91a14)"));
+      if (S.show.cloud && S.style === "structure") L.push(sw(h.hasCW ? `Cloud: water + ice ≥ ${S.cth.toFixed(2)} g/kg` : `Moist air: humidity ≥ ${S.rth} %`, "linear-gradient(90deg,#8ca1bd,#f7faff)"));
+      if (S.style === "structure" && (S.show.col || S.show.cloud || S.show.up)) L.push(`<div class="lg-row"><span class="lg-t lg-hint">Surfaces get lighter higher up; heights are on the hPa axis.</span></div>`);
       if (S.show.parts) L.push(bar("Wind (particles)", grad((x) => pcol(x * 60)), [[0, 0], [0.25, 15], [0.5, 30], [0.75, 45], [1, 60]], "m/s"));
       if (S.show.floor) L.push(bar(`Sea-level wind (${h.levels[S.kb]} hPa)`, `linear-gradient(90deg,#08193a 0%,#08193a 20%,${[0.2, 0.4, 0.6, 0.8, 1].map((x) => { const c = jet(x); return `rgb(${c.map((v) => Math.round(v * 255))}) ${x * 100}%`; }).join(",")})`,
         [[0, 0], [0.2, 12], [0.5, 30], [0.75, 45], [1, 60]], "m/s"));
       if (S.show.stream) L.push(sw(`Streamlines at ${h.levels[S.slev]} hPa`, "#ffe14d"));
       if (!vol) L.push(`<div class="lg-row"><span class="lg-t">3D surfaces need WebGL 2, which this browser does not offer.</span></div>`);
       box.innerHTML = L.join("");
+    }
+
+    // ---- terrain (live-map box): relief, colours, ground for the sky view, and what is under a tapped point
+    let TER = null; const flatGeo = floor.geometry;
+    const pOfH = (h) => 1000 * Math.pow(Math.max(0.05, 1 - 2.25577e-5 * Math.max(0, h)), 5.25588);   // standard atmosphere: metres to hPa
+    const yOfH = (h) => (S.hdr ? H * Math.log(S.hdr.levels[0] / Math.min(S.hdr.levels[0], pOfH(h))) / S.hdr.lnTop : 0);
+    function terrAt(u, v) {                           // metres at box fractions u (west to east) and v (south to north)
+      const n = TER.n, gx = Math.max(0, Math.min(n - 1.001, u * (n - 1))), gy = Math.max(0, Math.min(n - 1.001, v * (n - 1))), i = gx | 0, j = gy | 0, fx = gx - i, fy = gy - j, E = TER.elev;
+      return (E[j * n + i] * (1 - fx) + E[j * n + i + 1] * fx) * (1 - fy) + (E[(j + 1) * n + i] * (1 - fx) + E[(j + 1) * n + i + 1] * fx) * fy;
+    }
+    function hyps(e) {                                // colour for an elevation (m): sea blues, then green lowlands to brown, grey and snow
+      if (e < 0) { const t = Math.min(1, -e / 5000); return [0.10 - 0.08 * t, 0.27 - 0.20 * t, 0.42 - 0.25 * t]; }
+      const S_ = [[0, [0.30, 0.43, 0.22]], [400, [0.42, 0.50, 0.27]], [1200, [0.55, 0.47, 0.30]], [2500, [0.52, 0.42, 0.34]], [4000, [0.66, 0.63, 0.60]], [5200, [0.95, 0.96, 0.98]]];
+      for (let k = 1; k < S_.length; k++) if (e <= S_[k][0]) { const [e0, c0] = S_[k - 1], [e1, c1] = S_[k], t = (e - e0) / (e1 - e0); return c0.map((x, i) => x + (c1[i] - x) * t); }
+      return S_[S_.length - 1][1];
+    }
+    function relief(yb) {                             // heights on the floor mesh, never below the bottom of the box
+      if (!TER || !S.hdr) return;
+      const g = floor.geometry, pos = g.attributes.position, n = TER.n;
+      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) { const e = TER.elev[(n - 1 - r) * n + c];   // mesh rows run north to south
+        pos.setZ(r * n + c, Math.max(0, yOfH(Math.max(0, e)) - yb)); }
+      pos.needsUpdate = true; g.computeBoundingSphere();
+      const d = new Uint8Array(n * n); for (let k = 0; k < n * n; k++) d[k] = Math.round(Math.min(1, yOfH(Math.max(0, TER.elev[k])) / H) * 255);
+      if (TER.tex) TER.tex.dispose();
+      TER.tex = new T.DataTexture(d, n, n, T.RedFormat, T.UnsignedByteType); TER.tex.minFilter = TER.tex.magFilter = T.LinearFilter; TER.tex.unpackAlignment = 1; TER.tex.needsUpdate = true;
+      if (vol) { volMat.uniforms.terr.value = TER.tex; volMat.uniforms.hasTerr.value = 1; volMat.depthTest = false; }
+    }
+    function setTerrain(t) {
+      if (TER && TER.tex) TER.tex.dispose();
+      if (!t) { TER = null; if (floor.geometry !== flatGeo) { floor.geometry.dispose(); floor.geometry = flatGeo; }
+        if (vol) { volMat.uniforms.hasTerr.value = 0; volMat.depthTest = true; } S.built = ""; S.dirty = true; return; }
+      TER = { n: t.n, elev: t.elev };
+      if (floor.geometry !== flatGeo) floor.geometry.dispose();
+      floor.geometry = new T.PlaneGeometry(1, 1, t.n - 1, t.n - 1);
+      const W = floorCv.width, base = new Float32Array(W * W * 3), tc = document.createElement("canvas"); tc.width = tc.height = W;
+      const tx = tc.getContext("2d"), img = tx.createImageData(W, W), px = 2 * S.hdr.half * 111.2e3 / W;   // metres per pixel
+      for (let py = 0; py < W; py++) for (let pxi = 0; pxi < W; pxi++) {
+        const u = pxi / (W - 1), v = 1 - py / (W - 1), e = terrAt(u, v), du = 1 / (W - 1);
+        const ex = (terrAt(Math.min(1, u + du), v) - terrAt(Math.max(0, u - du), v)) / (2 * px), ey = (terrAt(u, Math.min(1, v + du)) - terrAt(u, Math.max(0, v - du))) / (2 * px);
+        const k = e > 0 ? 18 : 3, nx = -ex * k, ny = -ey * k, nl = Math.hypot(nx, ny, 1), sh = (nx * -0.6 + ny * 0.6 + 0.75) / nl;   // light from the north-west
+        const c = hyps(e).map((x) => Math.max(0, Math.min(1, x * (0.55 + 0.6 * sh)))), q = (py * W + pxi) * 3, o = (py * W + pxi) * 4;
+        base[q] = c[0]; base[q + 1] = c[1]; base[q + 2] = c[2];
+        img.data[o] = c[0] * 255; img.data[o + 1] = c[1] * 255; img.data[o + 2] = c[2] * 255; img.data[o + 3] = 255;
+      }
+      tx.putImageData(img, 0, 0); TER.base = base; TER.skyTex = new T.CanvasTexture(tc);
+      layout();
+    }
+    // tap the floor: what is there
+    const ray = new T.Raycaster(), ndc = new T.Vector2();
+    function pick(e) {
+      if (!TER || !S.hdr) return false;
+      const r = cv.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+      ray.setFromCamera(ndc, cam); const hit = ray.intersectObject(floor)[0]; if (!hit || !hit.uv) return false;
+      info(hit.uv.x, hit.uv.y); return true;
+    }
+    function terrainKind(u, v, e) {
+      if (e < 0) return e > -200 ? "Shallow sea over the continental shelf" : "Open ocean";
+      const d = 2 / (TER.n - 1); let lo = e, hi = e;
+      for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) { const x = terrAt(Math.max(0, Math.min(1, u + a * d)), Math.max(0, Math.min(1, v + b * d))); lo = Math.min(lo, x); hi = Math.max(hi, x); }
+      const rel = hi - Math.max(0, lo);
+      if (e >= 2500) return rel < 700 ? "High plateau" : "High mountains";
+      if (rel >= 1000) return "Mountains";
+      if (e >= 1000) return rel < 350 ? "Plateau" : "Hills and uplands";
+      if (rel >= 300) return "Hills";
+      return e < 200 ? "Low coastal or river plains" : "Plains";
+    }
+    async function info(u, v, quiet) {
+      const h = S.hdr, c = h.centres[S.s0], lat = c[0] - h.half + v * 2 * h.half, lon = c[1] - h.half + u * 2 * h.half, e = Math.round(terrAt(u, v));
+      const [a, b] = F(), m = S.mix, gx = u * (h.nx - 1), gy = v * (h.ny - 1);
+      let k = 0; const pg = pOfH(Math.max(0, e)); while (k < h.nz - 1 && h.levels[k] > pg) k++;             // the first height above the ground
+      const U = bil(a.u, gx, gy, k) * (1 - m) + bil(b.u, gx, gy, k) * m, V = bil(a.v, gx, gy, k) * (1 - m) + bil(b.v, gx, gy, k) * m;
+      const sp = Math.hypot(U, V), rh = bil(a.rh, gx, gy, k) * (1 - m) + bil(b.rh, gx, gy, k) * m;
+      const k5 = Math.max(0, h.levels.indexOf(500)), w5 = bil(a.w, gx, gy, k5) * (1 - m) + bil(b.w, gx, gy, k5) * m;
+      const dir = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(((Math.atan2(-U, -V) * 180 / Math.PI) + 360) % 360 / 45) % 8];
+      const ns = lat >= 0 ? "N" : "S", lo = ((lon + 540) % 360) - 180, ew = lo >= 0 ? "E" : "W";
+      const lines = [`<b>${Math.abs(lat).toFixed(2)}° ${ns}, ${Math.abs(lo).toFixed(2)}° ${ew}</b><span class="s3d-place"></span>`,
+        e >= 0 ? `${e.toLocaleString()} m above sea level · ${terrainKind(u, v, e)}` : `Sea, ${(-e).toLocaleString()} m deep · ${terrainKind(u, v, e)}`,
+        isFinite(sp) ? `Wind near the ground (${h.levels[k]} hPa): ${Math.round(sp * 3.6)} km/h from the ${dir}` : "",
+        isFinite(rh) ? `Humidity there: ${Math.round(rh)} %` : "",
+        isFinite(w5) ? (w5 < -0.15 ? "Air rising at 500 hPa: clouds and rain likely" : w5 > 0.1 ? "Air sinking at 500 hPa: mostly dry" : "Little vertical motion at 500 hPa") : ""].filter(Boolean);
+      const box = q(".s3d-info"); q(".s3d-info-b").innerHTML = lines.map((x, i) => (i ? `<p>${x}</p>` : `<p class="s3d-info-h">${x}</p>`)).join("");
+      box.hidden = !!quiet;
+      if (opts.placeAt) opts.placeAt(lat, lo).then((t) => { const el = q(".s3d-place"); if (el && t) el.textContent = ` · ${t}`; S.placeTxt = t; if (quiet) skyLight(); }).catch(() => {});
+      return { lat, lon: lo, e, kind: terrainKind(u, v, e) };
     }
 
     // ---- camera: orbit, zoom, pan (mouse, wheel, touch)
@@ -475,7 +567,7 @@
     }
     const ptr = new Map(); let pinch = 0, panMode = false, moved = false;
     cv.addEventListener("contextmenu", (e) => e.preventDefault());
-    cv.addEventListener("pointerdown", (e) => { cv.setPointerCapture(e.pointerId); ptr.set(e.pointerId, [e.clientX, e.clientY]); panMode = e.button === 2 || e.shiftKey; moved = false;
+    cv.addEventListener("pointerdown", (e) => { try { cv.setPointerCapture(e.pointerId); } catch (err) { /* not a live pointer */ } ptr.set(e.pointerId, [e.clientX, e.clientY]); panMode = e.button === 2 || e.shiftKey; moved = false;
       if (ptr.size === 2) { const [a, b] = [...ptr.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); } stopSpin(); });
     cv.addEventListener("pointermove", (e) => {
       if (!ptr.has(e.pointerId)) return; const [x0, y0] = ptr.get(e.pointerId), dx = e.clientX - x0, dy = e.clientY - y0; ptr.set(e.pointerId, [e.clientX, e.clientY]);
@@ -487,15 +579,20 @@
         placeSky(); return;
       }
       if (ptr.size === 2) { const [a, b] = [...ptr.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
-        if (pinch) { if (d > pinch && orbit.dist <= 1.41) { SKY.push += d - pinch; if (SKY.push > 140) { skyHere(); pinch = d; return; } } orbit.dist *= pinch / d; } pinch = d; pan(dx / 2, dy / 2); }
+        if (pinch) { if (d > pinch && orbit.dist <= 1.41) { SKY.push += d - pinch; if (SKY.push > 140) { skyHere(); pinch = d; return; } }
+          if (opts.onZoomOut && d < pinch && orbit.dist >= 6.9) { SKY.push += pinch - d; if (SKY.push > 140) { SKY.push = 0; pinch = d; opts.onZoomOut(); return; } }
+          orbit.dist *= pinch / d; } pinch = d; pan(dx / 2, dy / 2); }
       else if (panMode) pan(dx, dy); else { orbit.az -= dx * 0.008; orbit.el += dy * 0.006; }
       placeCam(); });
     const up = (e) => { ptr.delete(e.pointerId); if (ptr.size < 2) pinch = 0; };
-    cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
+    cv.addEventListener("pointerup", (e) => { const tap = !moved && ptr.size === 1 && !S.sky; up(e); if (tap) pick(e); });
+    cv.addEventListener("pointercancel", up);
+    q(".s3d-info-x").addEventListener("click", () => { q(".s3d-info").hidden = true; });
     cv.addEventListener("wheel", (e) => { e.preventDefault();
       if (S.sky) { if (e.deltaY > 0 && SKY.fov >= 89.5) { SKY.push += e.deltaY; if (SKY.push > 260) exitSky(); return; }
         SKY.push = 0; SKY.fov *= Math.exp(e.deltaY * 0.001); placeSky(); return; }
       if (e.deltaY < 0 && orbit.dist <= 1.41) { SKY.push += -e.deltaY; if (SKY.push > 260) skyHere(); return; }   // keep zooming in: land on the surface
+      if (opts.onZoomOut && e.deltaY > 0 && orbit.dist >= 6.9) { SKY.push += e.deltaY; if (SKY.push > 240) { SKY.push = 0; opts.onZoomOut(); } return; }
       SKY.push = 0; orbit.dist *= Math.exp(e.deltaY * 0.0012); placeCam(); }, { passive: false });
     function skyHere() { enterSky(orbit.tx, orbit.tz, orbit.az + Math.PI); }
     function pan(dx, dy) { const s = orbit.dist * 0.0016, ca = Math.cos(orbit.az), sa = Math.sin(orbit.az);
@@ -516,7 +613,8 @@
     function enterSky(x, z, yaw) {
       if (!S.hdr || S.sky) return; stopSpin(); S.sky = true; SKY.push = 0;
       SKY.x = Math.max(-0.85 * G.hx, Math.min(0.85 * G.hx, x)); SKY.z = Math.max(-0.85, Math.min(0.85, z)); SKY.yaw = yaw; SKY.pitch = 0.32; SKY.fov = 72;
-      SKY.ys = skyYs(); root.scale.y = SKY.ys; cam.near = 0.0001; dome.visible = ground.visible = true;
+      SKY.ys = skyYs(); root.scale.y = SKY.ys; cam.near = 0.0001; dome.visible = ground.visible = true; S.placeTxt = "";
+      if (TER) info(SKY.x / G.hx / 2 + 0.5, -SKY.z / 2 + 0.5, true).then((r) => { S.skyGround = r; skyLight(); });
       if (LITE) renderer.setPixelRatio(1);                     // phones: the sky fills every pixel with cloud, so draw fewer of them
       if (vol) { volMat.uniforms.ys.value = SKY.ys; volMat.uniforms.skyFade.value = 1; }
       q(".s3d-skyhud").hidden = false; q('[data-a="sky"]').setAttribute("aria-pressed", "true"); host.classList.add("s3d-skymode");
@@ -530,12 +628,17 @@
         U.lightDir.value.set(0.4, 0.8, 0.45).normalize(); }
       q(".s3d-skyhud").hidden = true; q('[data-a="sky"]').setAttribute("aria-pressed", "false"); host.classList.remove("s3d-skymode");
       frame.visible = labels.visible = true; floor.visible = S.show.floor; stream.visible = plane.visible = S.show.stream; parts.visible = S.show.parts;
+      floor.material.map = floorTex; floor.material.needsUpdate = true;
       orbit.tx = SKY.x * 0.6; orbit.tz = SKY.z * 0.6; orbit.dist = 1.9; placeCam();
     }
-    function skyVis() { if (S.sky) frame.visible = labels.visible = floor.visible = plane.visible = stream.visible = parts.visible = false; }   // from the ground the particles look like rain
+    function skyVis() {                               // from the ground the particles look like rain; the relief stays as the ground around you
+      if (!S.sky) return; frame.visible = labels.visible = plane.visible = stream.visible = parts.visible = false;
+      floor.visible = !!TER; if (TER) floor.material.map = TER.skyTex; floor.material.needsUpdate = true;
+    }
     function placeSky() {
       SKY.pitch = Math.max(-0.25, Math.min(1.5, SKY.pitch)); SKY.fov = Math.max(20, Math.min(90, SKY.fov));
-      const eye = yOf(pAt(S.kb)) * SKY.ys + 0.0004, cp = Math.cos(SKY.pitch);
+      const gy0 = TER ? Math.max(yOf(pAt(S.kb)), yOfH(Math.max(0, terrAt(SKY.x / G.hx / 2 + 0.5, -SKY.z / 2 + 0.5)))) : yOf(pAt(S.kb));
+      const eye = gy0 * SKY.ys + 0.0004, cp = Math.cos(SKY.pitch);
       cam.position.set(SKY.x, eye, SKY.z); cam.lookAt(SKY.x + Math.sin(SKY.yaw) * cp, eye + Math.sin(SKY.pitch), SKY.z + Math.cos(SKY.yaw) * cp);
       if (cam.fov !== SKY.fov) { cam.fov = SKY.fov; cam.updateProjectionMatrix(); }
       dome.position.copy(cam.position); ground.position.set(SKY.x, yOf(pAt(S.kb)) * SKY.ys - 0.0002, SKY.z); S.dirty = true;
@@ -568,7 +671,8 @@
       if (A && A.land) { const gx = Math.round((SKY.x / G.hx + 1) / 2 * (h.nx - 1)), gy = Math.round((-SKY.z + 1) / 2 * (h.ny - 1)); land = A.land[gy * h.nx + gx] > 0.5; }
       ground.material.color.setRGB(...(land ? [0.26, 0.33, 0.19] : [0.10, 0.27, 0.40]).map((x) => x * (0.15 + 0.85 * day)));
       const ns = lat >= 0 ? "N" : "S", ew = ((lon + 540) % 360 - 180) >= 0 ? "E" : "W", lo = Math.abs((lon + 540) % 360 - 180);
-      q(".s3d-skytxt").textContent = `Sky from ${Math.abs(lat).toFixed(1)}° ${ns}, ${lo.toFixed(1)}° ${ew} · ${e > 0 ? `sun ${Math.round(sun.el * 180 / Math.PI)}° up` : "night"} · drag to look, zoom out to leave`;
+      const gr = TER && S.skyGround ? ` · ${S.skyGround.e >= 0 ? `${S.skyGround.e.toLocaleString()} m, ${S.skyGround.kind.toLowerCase()}` : "at sea"}${S.placeTxt ? `, ${S.placeTxt}` : ""}` : "";
+      q(".s3d-skytxt").textContent = `Sky from ${Math.abs(lat).toFixed(1)}° ${ns}, ${lo.toFixed(1)}° ${ew}${gr} · ${e > 0 ? `sun ${Math.round(sun.el * 180 / Math.PI)}° up` : "night"} · drag to look, zoom out to leave`;
     }
 
     // ---- toolbar and panel
@@ -712,7 +816,7 @@
     const api = {
       async load(url, buf) {                           // buf: an ArrayBuffer already in memory (the live map builds its own box)
         if (api.url === url && S.hdr) return true;
-        exitSky();
+        exitSky(); setTerrain(null); q(".s3d-info").hidden = true;
         api.url = url; S.hdr = null; q(".s3d-msg").hidden = false; q(".s3d-msg").textContent = "Loading the 3D structure…";
         try {
           if (!buf) { const r = await fetch(url); if (!r.ok) throw new Error(r.status); buf = await r.arrayBuffer(); }
@@ -737,6 +841,13 @@
       setTime(ms) { if (S.autoT != null) return; S.ms = ms; applyTime(); kick(); },
       setVideo(url, name) { const a = q(".s3d-dl"); a.hidden = !url; if (url) { a.href = url; a.download = `${(name || "storm").replace(/[^A-Za-z0-9_-]+/g, "_")}_3D_video.mp4`; } opts.name = name || opts.name; },
       fullscreen(on) { full(on); },
+      setTerrain(t) { setTerrain(t); },
+      intro() {                                        // arriving from the globe: start looking straight down, then tilt to show the 3D
+        exitSky(); Object.assign(orbit, { az: 0, el: 1.5, dist: 3.2, tx: 0, tz: 0 }); placeCam(); const t0 = performance.now();
+        const go = (now) => { const k = Math.min(1, (now - t0) / 1400), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+          orbit.el = 1.5 + (HOME.el + 0.25 - 1.5) * e; orbit.dist = 3.2 + (2.6 - 3.2) * e; placeCam(); if (k < 1) requestAnimationFrame(go); };
+        requestAnimationFrame(go);
+      },
       sky(on, x, z, yaw) { if (!on) return exitSky(); enterSky(x != null ? x : orbit.tx, z != null ? z : orbit.tz, yaw != null ? yaw : orbit.az + Math.PI); },
       setActive(on) { S.active = !!on; last = 0; if (on) { S.dirty = true; kick(); } },
       range() { return S.hdr ? [S.hdr.t[0], S.hdr.t[S.hdr.t.length - 1]] : null; },

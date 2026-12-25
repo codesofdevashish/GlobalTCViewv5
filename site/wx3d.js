@@ -271,7 +271,17 @@
     canvas.addEventListener("pointercancel", (e) => { endTouch(e); drag = null; });
     canvas.addEventListener("pointerup", (e) => { const wasPinch = !!pinch || touches.size > 1; endTouch(e); if (wasPinch) { drag = null; return; } if (!moved) pick(e); drag = null; });
     canvas.addEventListener("wheel", (e) => { e.preventDefault(); zoom(e.deltaY < 0 ? 1 / 1.12 : 1.12); }, { passive: false });
-    const zoom = (f) => { dist = Math.max(1.06, Math.min(7, 1 + (dist - 1) * f)); };
+    // zooming in past DEEP (about 1400 km up) hands over to the 3D box when the page allows it (opts.deepZoom), otherwise as before
+    const DEEP = 1.22; let deepPush = 0;
+    const zoom = (f) => {
+      const nd = 1 + (dist - 1) * f;
+      if (f < 1 && nd < DEEP && opts.deepZoom && opts.deepZoom()) {
+        dist = Math.max(DEEP, Math.min(dist, 7));
+        if (camera.position.z < DEEP + 0.03 && ++deepPush >= 2) { deepPush = 0; if (opts.onDeepZoom) opts.onDeepZoom(viewCentre()); }
+        return;
+      }
+      deepPush = 0; dist = Math.max(1.06, Math.min(7, nd));
+    };
     const ray = new T.Raycaster(), ndc = new T.Vector2();
     function pick(e) {
       const r = canvas.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
@@ -312,7 +322,7 @@
       buildSystems(); buildContours(); paintOverlay(); buildStorms();
     }
     return {
-      refresh, focus, zoomIn: () => zoom(1 / 1.3), zoomOut: () => zoom(1.3), pause(p) { st.running = !p; }, redraw: resize,
+      refresh, focus, zoomIn: () => zoom(1 / 1.3), zoomOut: () => zoom(1.3), zoomTo(d) { dist = Math.max(1.06, Math.min(7, d)); }, pause(p) { st.running = !p; }, redraw: resize,
       async set(k, v) { st[k] = v; if (k === "labels") return; if (k === "storms") return buildStorms(); if (k === "contours") return buildContours(); if (k === "scalar") return paintOverlay(); await refresh(); },
       setStorms(list) { st.storms_ = list; buildStorms(); }, centre: () => viewCentre(), get: (k) => st[k], setForecast, select() {}, setTowns() {},
     };

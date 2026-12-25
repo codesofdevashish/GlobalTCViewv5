@@ -29,7 +29,7 @@
     document.body.append(box);
     ui = { box, host: box.querySelector(".l3d-host"), h: box.querySelector("#l3d-h"), t: box.querySelector(".l3d-t"), out: box.querySelector(".l3d-out"),
            play: box.querySelector(".l3d-play"), msg: box.querySelector(".l3d-msg") };
-    box.querySelector(".l3d-x").addEventListener("click", close);
+    box.querySelector(".l3d-x").addEventListener("click", () => close());
     box.addEventListener("keydown", (e) => { if (e.key === "Escape" && !document.fullscreenElement && !box.querySelector(".s3d-skymode")) close(); });
     ui.t.addEventListener("input", () => { stop(); setT(+ui.t.value); });
     ui.play.addEventListener("click", () => (play ? stop() : start()));
@@ -97,9 +97,38 @@
     return { buf: buf.buffer, times: idx.map((i) => meta.times[i]) };
   }
 
+  // ---------------------------------------------------------------- terrain (NOAA ETOPO1 tiles from scripts/terrain.py) and place names
+  async function terrain(clat, clon) {
+    try {
+      const m = await (await fetch("data/terrain/meta.json")).json(), d = m.d, n = Math.round(2 * HALF / d) + 1, tl = m.tile, tn = m.n;
+      const where = (lat, lon) => { const r = Math.min(m.rows - 1, Math.max(0, Math.floor((90 - lat) / tl))), ln = ((lon % 360) + 360) % 360, c = Math.floor(ln / tl) % m.cols;
+        return [`${r}_${c}`, Math.round((lat - (90 - tl * r - tl)) / d), Math.min(tn - 1, Math.round((ln - tl * c) / d))]; };
+      const keys = new Set(); for (let y = 0; y < n; y += 8) for (let x = 0; x < n; x += 8) keys.add(where(clat - HALF + y * d, clon - HALF + x * d)[0]);
+      for (const [la, lo] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) keys.add(where(clat + la * HALF, clon + lo * HALF)[0]);
+      const tiles = Object.fromEntries(await Promise.all([...keys].map(async (k) => { const r = await fetch(`data/terrain/e_${k}.bin`); if (!r.ok) throw new Error(k); return [k, new Int16Array(await r.arrayBuffer())]; })));
+      const elev = new Float32Array(n * n);
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const [k, ty, tx] = where(clat - HALF + y * d, clon - HALF + x * d); elev[y * n + x] = tiles[k][ty * tn + tx]; }
+      return { n, elev };
+    } catch (e) { return null; }                          // no terrain yet: the floor stays flat
+  }
+  async function placeAt(lat, lon) {                     // the nearest named place, "35 km NE of Shillong"
+    if (!window.WxMap || !window.WxMap.places) return null;
+    const P = await window.WxMap.places(); if (!P || !P.length) return null;
+    const R = Math.PI / 180; let best = null, bd = 1e9;
+    for (const p of P) { const dl = (p[1] - lat) * R, dn = (p[2] - lon) * R, a = Math.sin(dl / 2) ** 2 + Math.cos(lat * R) * Math.cos(p[1] * R) * Math.sin(dn / 2) ** 2, dk = 12742 * Math.asin(Math.min(1, Math.sqrt(a)));
+      const score = dk - Math.log10(Math.max(10, p[4] || 10)) * 4; if (dk < 160 && score < bd) { bd = score; best = [p, dk]; } }
+    if (!best) return null;
+    const [p, dk] = best, name = window.WxMap.placeName ? window.WxMap.placeName(p) : p[0];
+    if (dk < 8) return T("d3.at", "at {p}", { p: name });
+    const br = Math.atan2(Math.sin((lon - p[2]) * R) * Math.cos(lat * R), Math.cos(p[1] * R) * Math.sin(lat * R) - Math.sin(p[1] * R) * Math.cos(lat * R) * Math.cos((lon - p[2]) * R)) / R;
+    const dir = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(((br + 360) % 360) / 45) % 8];
+    return T("d3.near", "{d} km {dir} of {p}", { d: Math.round(dk / 5) * 5, dir, p: name });
+  }
+
   // ---------------------------------------------------------------- open and close
-  async function open({ lat, lon, ms, meta, base = "data/wx/", onClose, sky = false }) {
+  async function open({ lat, lon, ms, meta, base = "data/wx/", onClose, sky = false, entry = false }) {
     const u = shell(); stop(); u.box.hidden = false; u.box._onClose = onClose;
+    u.box.classList.toggle("l3d-entering", entry);           // from the globe: stay invisible until the box is ready, then fade in
     if (!meta || !meta.d3 || !meta.d3.times || !meta.d3.times.length) { u.msg.textContent = T("d3.none", "The 3D data are not ready yet. They arrive with the next live-map update."); return; }
     const clat = Math.max(-74, Math.min(74, Math.round(lat))), clon = Math.round(((lon + 540) % 360) - 180);
     const ns = clat >= 0 ? T("d3.n", "N") : T("d3.s", "S"), ew = clon >= 0 ? T("d3.e", "E") : T("d3.w", "W");
@@ -107,11 +136,13 @@
     if (!viewer) {
       viewer = window.Storm3D && window.Storm3D.create(u.host, { title: T("d3.vtitle", "3D atmosphere"), life: T("d3.life", "Record all times, start to end"), noVideo: true,
         note: T("d3.vnote", "NOAA GFS 1° fields, a 30° box around the centre of the map, every 12 hours, blended in between. Heights are pressure levels, stretched upward for clarity. Zoom all the way in, or press Sky, to stand on the surface and look up."),
-        onTime: (t) => { if (ui) { ui.t.value = t; ui.out.textContent = label(t); } } });
+        onTime: (t) => { if (ui) { ui.t.value = t; ui.out.textContent = label(t); } },
+        placeAt, onZoomOut: () => { if (ui && ui.box._entry) close(true); } });
       if (!viewer) { u.msg.textContent = T("d3.nogl", "Your browser could not start 3D graphics."); return; }
     }
-    u.msg.textContent = T("d3.loading", "Loading the 3D data…");
+    u.msg.textContent = T("d3.loading", "Loading the 3D data…"); u.box._entry = entry;
     try {
+      const terr = terrain(clat, clon);
       const b = await build(meta, base, clat, clon, (k, n) => { u.msg.textContent = T("d3.loadingn", "Loading the 3D data… {k} of {n}", { k, n }); });
       cur = { times: b.times, ms: b.times.map((x) => Date.parse(x.time.replace("Z", ":00Z"))), at: 0 };
       cur.nowMs = cur.ms[Math.max(0, b.times.findIndex((x) => x.offset_h === 0))];
@@ -120,16 +151,20 @@
       if (!ok) throw new Error("load");
       u.t.min = cur.ms[0]; u.t.max = cur.ms[cur.ms.length - 1];
       setT(isFinite(ms) ? Math.min(Math.max(ms, cur.ms[0]), cur.ms[cur.ms.length - 1]) : cur.nowMs);
-      u.msg.textContent = ""; if (sky) viewer.sky(true, 0, 0, 0);
+      viewer.setTerrain(await terr);
+      placeAt(clat, clon).then((t) => { if (t) u.h.textContent = T("d3.title2", "3D atmosphere around {p}, {q}", { p: `${Math.abs(clat)}° ${ns}, ${Math.abs(clon)}° ${ew}`, q: t }); });
+      u.msg.textContent = ""; u.box.classList.remove("l3d-entering");
+      if (entry) viewer.intro(); if (sky) viewer.sky(true, 0, 0, 0);
       u.box.querySelector(".s3d-cv").focus({ preventScroll: true });
     } catch (e) {
       u.msg.textContent = T("d3.fail", "The 3D data could not be loaded. Try again after the next live-map update."); console.warn("3D view:", e);
+      if (entry) { u.box.classList.remove("l3d-entering"); setTimeout(() => close(true), 2500); }
     }
   }
-  function close() {
-    if (!ui) return; stop(); if (viewer) { viewer.sky(false); viewer.setActive(false); }
+  function close(viaZoom) {
+    if (!ui || ui.box.hidden) return; stop(); if (viewer) { viewer.sky(false); viewer.setActive(false); }
     if (document.fullscreenElement) try { document.exitFullscreen(); } catch (e) { /* ignore */ }
-    ui.box.hidden = true; if (ui.box._onClose) ui.box._onClose();
+    ui.box.hidden = true; if (ui.box._onClose) ui.box._onClose({ ms: cur ? cur.at : NaN, viaZoom: viaZoom === true });
   }
   window.Live3D = { open, close, get open_() { return !!(ui && !ui.box.hidden); } };
 })();

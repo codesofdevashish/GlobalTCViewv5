@@ -546,3 +546,12 @@ body .mapview .wx-legend .note.warn { display: block; }
 @media (max-width: 760px) { .s3d-skyhud { top: auto; bottom: 3.2rem; max-width: calc(100% - 1rem); font-size: .72rem; } }
 .s3d-skyhud { width: max-content; }
 @media (max-width: 760px) { .s3d-skyhud { left: .5rem; right: .5rem; transform: none; width: auto; justify-content: space-between; } }
+.lg-hint { color: #8fa6bb; font-size: .68rem; }
+/* 3D view: what is under a tapped point */
+.s3d-info { position: absolute; right: .7rem; bottom: 3.3rem; z-index: 3; width: min(300px, calc(100% - 1.4rem)); padding: .55rem .8rem .5rem; border-radius: 12px;
+  background: rgba(5, 14, 26, .86); border: 1px solid rgba(255, 255, 255, .14); color: #e6eef6; font-size: .78rem; line-height: 1.4; }
+.s3d-info[hidden] { display: none; }
+.s3d-info p { margin: .12rem 0; } .s3d-info-h { font-size: .84rem; margin-bottom: .25rem !important; padding-right: 1.4rem; }
+.s3d-info-x { position: absolute; top: .3rem; right: .4rem; width: 26px; height: 26px; border: 0; border-radius: 8px; background: transparent; color: inherit; font-size: 1.1rem; cursor: pointer; }
+.s3d-skymode .s3d-info { display: none; }
+@media (max-width: 760px) { .s3d-info { right: .5rem; left: .5rem; width: auto; bottom: 3rem; } }

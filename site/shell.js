@@ -227,7 +227,9 @@
         $("#wx-time").textContent = t("map.time", { t: when(toMs(meta.cycle)) });
         const ageH = (Date.now() - toMs(meta.cycle)) / 36e5;
         if (ageH > 30) { $("#wx-time").append(el("strong", { class: "stale", text: ` ${t("map.stale", { h: Math.round(ageH / 24) })}` })); }
-        if (window.Wx3D) wx3 = window.Wx3D.create($("#wx3d"), wx, { onPick: info, onStorm: (k) => stormPanel(k) });
+        if (window.Wx3D) wx3 = window.Wx3D.create($("#wx3d"), wx, { onPick: info, onStorm: (k) => stormPanel(k),
+          deepZoom: () => deepOn() && !!(GFS_META && GFS_META.d3 && GFS_META.d3.times && GFS_META.d3.times.length) && !(window.Live3D && window.Live3D.open_),
+          onDeepZoom: ([lat, lon]) => open3D({ lat, lon, entry: true }) });
         if (wx3) { await wx3.set("level", meta.levels[+sl.value]); } else { MODE = "2d"; $(".viewseg").hidden = true; $("#stack-row").hidden = true; }
       } catch (e) { $("#wx-time").textContent = t("map.notyet"); MODE = "2d"; }
       both((m) => m.setStorms(stormList())); if (CLIMO && CLIMO.climate) wx.setClimate(CLIMO.climate);
@@ -348,13 +350,22 @@
   let GFS_META = null;
   const loadScript = (name) => new Promise((ok, no) => { const me = (document.querySelector('script[src*="shell.js"]') || {}).src || "";
     const s = document.createElement("script"); s.src = name + (me.includes("?") ? me.slice(me.indexOf("?")) : ""); s.onload = ok; s.onerror = no; document.head.append(s); });
+  const deepOn = () => { try { return localStorage.getItem("tc-deep3d") !== "0"; } catch (e) { return true; } };
+  { const c = $("#ly-deep"); if (c) { c.checked = deepOn(); c.addEventListener("change", () => { try { localStorage.setItem("tc-deep3d", c.checked ? "1" : "0"); } catch (e) { /* ignore */ } }); } }
   async function open3D(opt = {}) {
     await initMap(); if (!wx || !GFS_META) return;
     const c = opt.lat != null ? [opt.lat, opt.lon] : MODE === "3d" && wx3 ? wx3.centre() : (wx.getView ? ((g) => [g.lat, g.lon])(wx.getView()) : [15, 88]);
     const m = wx.meta(), T_ = m && m.times && m.times[+$("#tm").value], ms = T_ ? toMs(T_.time) : NaN;
     try { if (!window.Live3D) await loadScript("live3d.js"); } catch (e) { return; }
     both((x) => x.pause && x.pause(true));
-    window.Live3D.open({ lat: c[0], lon: c[1], ms, meta: GFS_META, base: "data/wx/", sky: !!opt.sky, onClose: () => both((x) => x.pause && x.pause(false)) });
+    window.Live3D.open({ lat: c[0], lon: c[1], ms, meta: GFS_META, base: "data/wx/", sky: !!opt.sky, entry: !!opt.entry,
+      onClose: (r = {}) => {
+        both((x) => x.pause && x.pause(false));
+        if (r.viaZoom && wx3) wx3.zoomTo(1.42);                                            // back on the globe, a little above where the 3D view begins
+        const mt = wx.meta(); if (isFinite(r.ms) && mt && mt.times && mt.times.length) {     // keep the time you were looking at
+          let i = 0; mt.times.forEach((x, k) => { if (Math.abs(toMs(x.time) - r.ms) < Math.abs(toMs(mt.times[i].time) - r.ms)) i = k; });
+          if (i !== +$("#tm").value) goTime(i);
+        } } });
   }
   $("#d3-open").addEventListener("click", () => open3D());
   let MODEL = "gfs";
