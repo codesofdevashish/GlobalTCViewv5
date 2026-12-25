@@ -178,6 +178,11 @@ def main():
             traceback.print_exc(); print("::warning::ECMWF step failed (the map keeps GFS)")
     except Exception:
         traceback.print_exc(); print("::warning::live map step failed")
+    try:                                                                    # terrain for the live map's 3D view: built once, then carried over
+        import terrain as TERR
+        TERR.build(a.public, a.site_url, cache=os.path.join(ROOT, ".cache", "terrain"))
+    except Exception:
+        traceback.print_exc(); print("::warning::terrain step failed (the 3D view keeps a flat floor)")
     os.makedirs(os.path.join(a.public, "videos"), exist_ok=True); os.makedirs(os.path.join(a.public, "data"), exist_ok=True)
     build = pd.Timestamp.now("UTC").strftime("%Y%m%d%H%M")        # cache-busting: browsers always load today's files
     idx = os.path.join(a.public, "index.html")
