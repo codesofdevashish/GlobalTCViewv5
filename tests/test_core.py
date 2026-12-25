@@ -134,8 +134,9 @@ def test_storm_3d_cube_export(tmp_path):
     res = CUBE.export(str(src), track, 1, str(out))
     assert res and res["steps"] == 3 and res["levels"][0] == 1000 and res["levels"][-1] == 200   # 00, 06 and the last (12 UTC)
     b = out.read_bytes(); n = struct.unpack("<I", b[:4])[0]; h = json.loads(b[4:4 + n])
-    nx, ny, nz = h["nx"], h["ny"], h["nz"]; per = 5 * nz * ny * nx + 2 * ny * nx
+    nx, ny, nz = h["nx"], h["ny"], h["nz"]; per = len(h["vars"]) * nz * ny * nx + len(h["sfc"]) * ny * nx
     assert len(b) - 4 - n == per * len(h["times"]) and h["centres"][0] == [15.0, 85.0]
+    assert [v["name"] for v in h["vars"]][-1] == "cw" and h["vars"][-1].get("enc") == "sqrt"
     d = np.frombuffer(b, np.uint8, offset=4 + n)[:per]
     def var(i):
         x = h["vars"][i]; a = d[i * nz * ny * nx:(i + 1) * nz * ny * nx].reshape(nz, ny, nx).astype(float)
