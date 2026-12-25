@@ -536,3 +536,13 @@ body .mapview .wx-legend .note.warn { display: block; }
 @media (max-width: 760px) { #s3d:not([hidden]) ~ .flow-mode { display: none; } }
 @media (max-width: 1100px) { .today .hero .glance-strip .glance li:last-child:nth-child(odd) { grid-column: 1 / -1; } }
 .today .hero .glance-strip .glance b { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+/* 3D view: sky view caption */
+.s3d-skyhud { position: absolute; left: 50%; top: .7rem; transform: translateX(-50%); z-index: 3; display: flex; align-items: center; gap: .6rem; max-width: calc(100% - 12rem);
+  padding: .35rem .4rem .35rem .8rem; border-radius: 999px; background: rgba(5, 14, 26, .62); color: #e8f0f7; font-size: .8rem; }
+.s3d-skyhud[hidden] { display: none; }
+.s3d-skyhud button { flex: none; border: 0; border-radius: 999px; padding: .3rem .7rem; background: var(--accent); color: var(--accent-ink); font: 700 .78rem var(--body); cursor: pointer; }
+.s3d-skymode .s3d-hud, .s3d-skymode .s3d-leg { display: none; }
+.s3d-bar button[data-a="sky"][aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+@media (max-width: 760px) { .s3d-skyhud { top: auto; bottom: 3.2rem; max-width: calc(100% - 1rem); font-size: .72rem; } }
+.s3d-skyhud { width: max-content; }
+@media (max-width: 760px) { .s3d-skyhud { left: .5rem; right: .5rem; transform: none; width: auto; justify-content: space-between; } }

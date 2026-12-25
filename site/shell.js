@@ -220,7 +220,8 @@
       $("#wx").hidden = false;                                     // the flat map holds the data; build it visible once, then hide it
       wx = window.WxMap.create($("#wx"), { onPick: info, onStorm: (k) => stormPanel(k), onTown: townPopup, onAOD: () => legend() });
       try {
-        const meta = await wx.load("data/wx/");
+        const meta = await wx.load("data/wx/"); GFS_META = meta;
+        $("#d3-row").hidden = !(meta.d3 && meta.d3.times && meta.d3.times.length && window.Storm3D);   // the optional 3D view needs its tiles
         const sl = $("#lv"); sl.max = meta.levels.length - 1; sl.value = Math.max(0, meta.levels.indexOf(850));
         const tm = $("#tm"), times = meta.times || []; tm.max = Math.max(0, times.length - 1); tm.value = meta.now || 0; $(".timebar").hidden = times.length < 2; timeLabel();
         $("#wx-time").textContent = t("map.time", { t: when(toMs(meta.cycle)) });
@@ -343,6 +344,19 @@
   }));
   $("#ly-flowcol").addEventListener("change", (e) => { both((m) => m.set("flowColor", e.target.checked)); legend(); });
   // model: NOAA GFS or ECMWF IFS (open data)
+  // ---- optional 3D view of the box around the map centre: its code (live3d.js) loads only when asked for
+  let GFS_META = null;
+  const loadScript = (name) => new Promise((ok, no) => { const me = (document.querySelector('script[src*="shell.js"]') || {}).src || "";
+    const s = document.createElement("script"); s.src = name + (me.includes("?") ? me.slice(me.indexOf("?")) : ""); s.onload = ok; s.onerror = no; document.head.append(s); });
+  async function open3D(opt = {}) {
+    await initMap(); if (!wx || !GFS_META) return;
+    const c = opt.lat != null ? [opt.lat, opt.lon] : MODE === "3d" && wx3 ? wx3.centre() : (wx.getView ? ((g) => [g.lat, g.lon])(wx.getView()) : [15, 88]);
+    const m = wx.meta(), T_ = m && m.times && m.times[+$("#tm").value], ms = T_ ? toMs(T_.time) : NaN;
+    try { if (!window.Live3D) await loadScript("live3d.js"); } catch (e) { return; }
+    both((x) => x.pause && x.pause(true));
+    window.Live3D.open({ lat: c[0], lon: c[1], ms, meta: GFS_META, base: "data/wx/", sky: !!opt.sky, onClose: () => both((x) => x.pause && x.pause(false)) });
+  }
+  $("#d3-open").addEventListener("click", () => open3D());
   let MODEL = "gfs";
   async function setModel(m) {
     await initMap(); if (!wx || m === MODEL) return; const keep = MODEL;
@@ -684,5 +698,6 @@
     flow: async (v) => { await initMap(); const f = $(`input[name="flow"][value="${v}"]`); if (f) { f.checked = true; f.dispatchEvent(new Event("change")); } },
     overlay: async (ov) => { await initMap(); const c = $(`.chip[data-ov="${ov}"]`); if (c && c.getAttribute("aria-pressed") !== "true") c.click(); },
     focus: async (lon, lat, k) => { await initMap(); both((m) => m.focus(lon, lat, k || 1.8)); },
+    open3D,
   };
 })();

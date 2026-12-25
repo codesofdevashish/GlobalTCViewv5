@@ -1,0 +1,135 @@
+/* GlobalTCView: the live map's optional 3D view.
+   Loaded only when someone presses "3D clouds and sky here" on the live map; nothing here runs before that.
+   It cuts a 30 x 30 degree box around the centre of the map out of the small 3D tiles the live-map pipeline writes
+   (data/wx/t<i>_3d_<r>_<c>.bin: u, v, w, rh at 10 heights, then sst and land; see scripts/wxfields.py), works out the
+   spin (vorticity) from the winds, packs it in the storm-cube format and shows it in the same viewer as Storm analysis,
+   with its own time control. About 160 kB per time; all times load together (about 2.4 MB). */
+(function () {
+  "use strict";
+  const $ = (s, r = document) => r.querySelector(s);
+  const HI = () => !!(window.I18N && window.I18N.lang === "hi");
+  const T = (k, en, v = {}) => { let x = (window.I18N && window.I18N.lang === "hi" && window.I18N.t(k, v, "")) || en; for (const [a, b] of Object.entries(v)) x = x.split(`{${a}}`).join(b); return x; };
+  const HALF = 15, VO = [-2e-4, 8e-4];
+  let ui = null, viewer = null, cur = null, play = 0;
+
+  function shell() {
+    if (ui) return ui;
+    const box = document.createElement("section");
+    box.className = "l3d"; box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-labelledby", "l3d-h"); box.hidden = true;
+    box.innerHTML = `
+      <header class="l3d-top"><h2 id="l3d-h"></h2>
+        <button type="button" class="l3d-x" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+      <div class="l3d-host s3d-host"></div>
+      <div class="l3d-time" role="group">
+        <button type="button" class="l3d-play" aria-pressed="false">▶</button>
+        <input type="range" class="l3d-t" min="0" max="0" step="any" value="0">
+        <output class="l3d-out"></output>
+      </div>
+      <p class="l3d-msg" aria-live="polite"></p>`;
+    document.body.append(box);
+    ui = { box, host: box.querySelector(".l3d-host"), h: box.querySelector("#l3d-h"), t: box.querySelector(".l3d-t"), out: box.querySelector(".l3d-out"),
+           play: box.querySelector(".l3d-play"), msg: box.querySelector(".l3d-msg") };
+    box.querySelector(".l3d-x").addEventListener("click", close);
+    box.addEventListener("keydown", (e) => { if (e.key === "Escape" && !document.fullscreenElement && !box.querySelector(".s3d-skymode")) close(); });
+    ui.t.addEventListener("input", () => { stop(); setT(+ui.t.value); });
+    ui.play.addEventListener("click", () => (play ? stop() : start()));
+    ui.play.setAttribute("aria-label", T("d3.play", "Play"));
+    return ui;
+  }
+  function label(ms) {
+    if (!cur) return "";
+    const d = new Date(ms), i = nearest(ms), tm = cur.times[i], h = Math.round((ms - cur.nowMs) / 36e5);
+    const when = `${d.getUTCDate()} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()]}, ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")} UTC`;
+    const rel = Math.abs(h) < 6 ? T("d3.now", "Now") : h < 0 ? T("d3.ago", "{n} h ago", { n: -h }) : T("d3.ahead", "+{n} h", { n: h });
+    return `${rel} · ${when}${tm && tm.kind === "forecast" ? ` · ${T("d3.fc", "forecast")}` : ""}`;
+  }
+  const nearest = (ms) => cur.ms.reduce((b, x, i) => (Math.abs(x - ms) < Math.abs(cur.ms[b] - ms) ? i : b), 0);
+  function setT(ms) { if (!viewer || !cur) return; cur.at = ms; viewer.setTime(ms); ui.t.value = ms; ui.out.textContent = label(ms); }
+  function start() {
+    if (!cur) return; let last = 0; ui.play.textContent = "❚❚"; ui.play.setAttribute("aria-pressed", "true");
+    if (cur.at >= cur.ms[cur.ms.length - 1]) cur.at = cur.ms[0];
+    const step = (now) => { if (!play) return; const dt = last ? Math.min(0.1, (now - last) / 1000) : 0; last = now;
+      let t = cur.at + dt * 10 * 36e5; if (t > cur.ms[cur.ms.length - 1]) t = cur.ms[0];        // 10 hours of weather a second
+      setT(t); play = requestAnimationFrame(step); };
+    play = requestAnimationFrame(step);
+  }
+  function stop() { if (play) cancelAnimationFrame(play); play = 0; if (ui) { ui.play.textContent = "▶"; ui.play.setAttribute("aria-pressed", "false"); } }
+
+  // ---------------------------------------------------------------- building the box from the tiles
+  async function fetchTile(url) { const r = await fetch(url); if (!r.ok) throw new Error(`${r.status} ${url}`); return new Uint8Array(await r.arrayBuffer()); }
+  async function build(meta, base, clat, clon, onProgress) {
+    const d3 = meta.d3, n = d3.n, nz = d3.levels.length, TL = d3.tile, nv = d3.vars.length, N = 2 * HALF + 1;
+    const lon360 = (x) => ((x % 360) + 360) % 360;
+    const where = (lat, lon) => { const r = Math.min(d3.rows - 1, Math.max(0, Math.floor((90 - lat) / TL))), ln = lon360(lon), c = Math.floor(ln / TL) % d3.cols;
+      return [r, c, lat - (90 - TL * r - TL), Math.round(ln - TL * c)]; };                   // tile row, column, row from the south edge, column from the west edge
+    const need = new Set();
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const [r, c] = where(clat - HALF + y, clon - HALF + x); need.add(`${r}_${c}`); }
+    const idx = d3.times.filter((i) => meta.times[i]), keys = [...need]; let done = 0; const total = idx.length * keys.length;
+    const tiles = await Promise.all(idx.map((i) => Promise.all(keys.map((k) => fetchTile(`${base}t${i}_3d_${k}.bin`).then((b) => { onProgress(++done, total); return [k, b]; })))));
+    const per = (nv + 1) * nz * N * N + d3.sfc.length * N * N, out = new Uint8Array(per * idx.length);
+    const dec = (b, lo, hi) => (b === 255 ? NaN : lo + (b / 254) * (hi - lo));
+    const hemi = clat >= 0 ? 1 : -1, dy = 111.2e3;
+    idx.forEach((ti, s) => {
+      const tl = Object.fromEntries(tiles[s]), o = out.subarray(s * per, (s + 1) * per);
+      const at = (lat, lon) => { const [r, c, ty, tx] = where(lat, lon); return [tl[`${r}_${c}`], ty * n + tx]; };
+      const U = new Float32Array(nz * N * N), V = new Float32Array(nz * N * N);
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        const [b, j] = at(clat - HALF + y, clon - HALF + x), p = y * N + x;
+        for (let v = 0; v < nv; v++) for (let k = 0; k < nz; k++) o[v * nz * N * N + k * N * N + p] = b[(v * nz + k) * n * n + j];
+        for (let k = 0; k < nz; k++) { U[k * N * N + p] = dec(b[(0 * nz + k) * n * n + j], d3.vars[0].lo, d3.vars[0].hi); V[k * N * N + p] = dec(b[(1 * nz + k) * n * n + j], d3.vars[1].lo, d3.vars[1].hi); }
+        d3.sfc.forEach((_, f) => { o[(nv + 1) * nz * N * N + f * N * N + p] = b[nv * nz * n * n + f * n * n + j]; });
+      }
+      for (let k = 0; k < nz; k++) for (let y = 0; y < N; y++) {                              // relative vorticity, cyclonic positive in both hemispheres
+        const dx = dy * Math.max(0.05, Math.cos((clat - HALF + y) * Math.PI / 180));
+        for (let x = 0; x < N; x++) {
+          const x0 = Math.max(0, x - 1), x1 = Math.min(N - 1, x + 1), y0 = Math.max(0, y - 1), y1 = Math.min(N - 1, y + 1), K = k * N * N;
+          const vo = hemi * ((V[K + y * N + x1] - V[K + y * N + x0]) / ((x1 - x0) * dx) - (U[K + y1 * N + x] - U[K + y0 * N + x]) / ((y1 - y0) * dy));
+          o[nv * nz * N * N + K + y * N + x] = isFinite(vo) ? Math.round((Math.min(VO[1], Math.max(VO[0], vo)) - VO[0]) / (VO[1] - VO[0]) * 254) : 255;
+        }
+      }
+    });
+    const hdr = { v: 1, levels: d3.levels, nx: N, ny: N, nz, res: 1, half: HALF, step_h: 12, hemi,
+      vars: [...d3.vars, { name: "vo", lo: VO[0], hi: VO[1] }], sfc: d3.sfc,
+      times: idx.map((i) => meta.times[i].time), centres: idx.map(() => [clat, clon]), fcst: idx.map((i) => (meta.times[i].kind === "forecast" ? 1 : 0)),
+      source: "NOAA GFS 1 degree (live map)" };
+    const hb = new TextEncoder().encode(JSON.stringify(hdr)), buf = new Uint8Array(4 + hb.length + out.length);
+    new DataView(buf.buffer).setUint32(0, hb.length, true); buf.set(hb, 4); buf.set(out, 4 + hb.length);
+    return { buf: buf.buffer, times: idx.map((i) => meta.times[i]) };
+  }
+
+  // ---------------------------------------------------------------- open and close
+  async function open({ lat, lon, ms, meta, base = "data/wx/", onClose, sky = false }) {
+    const u = shell(); stop(); u.box.hidden = false; u.box._onClose = onClose;
+    if (!meta || !meta.d3 || !meta.d3.times || !meta.d3.times.length) { u.msg.textContent = T("d3.none", "The 3D data are not ready yet. They arrive with the next live-map update."); return; }
+    const clat = Math.max(-74, Math.min(74, Math.round(lat))), clon = Math.round(((lon + 540) % 360) - 180);
+    const ns = clat >= 0 ? T("d3.n", "N") : T("d3.s", "S"), ew = clon >= 0 ? T("d3.e", "E") : T("d3.w", "W");
+    u.h.textContent = T("d3.title", "3D atmosphere around {p}", { p: `${Math.abs(clat)}° ${ns}, ${Math.abs(clon)}° ${ew}` });
+    if (!viewer) {
+      viewer = window.Storm3D && window.Storm3D.create(u.host, { title: T("d3.vtitle", "3D atmosphere"), life: T("d3.life", "Record all times, start to end"), noVideo: true,
+        note: T("d3.vnote", "NOAA GFS 1° fields, a 30° box around the centre of the map, every 12 hours, blended in between. Heights are pressure levels, stretched upward for clarity. Zoom all the way in, or press Sky, to stand on the surface and look up."),
+        onTime: (t) => { if (ui) { ui.t.value = t; ui.out.textContent = label(t); } } });
+      if (!viewer) { u.msg.textContent = T("d3.nogl", "Your browser could not start 3D graphics."); return; }
+    }
+    u.msg.textContent = T("d3.loading", "Loading the 3D data…");
+    try {
+      const b = await build(meta, base, clat, clon, (k, n) => { u.msg.textContent = T("d3.loadingn", "Loading the 3D data… {k} of {n}", { k, n }); });
+      cur = { times: b.times, ms: b.times.map((x) => Date.parse(x.time.replace("Z", ":00Z"))), at: 0 };
+      cur.nowMs = cur.ms[Math.max(0, b.times.findIndex((x) => x.offset_h === 0))];
+      viewer.setActive(true);
+      const ok = await viewer.load(`live:${clat}:${clon}:${meta.cycle}`, b.buf);
+      if (!ok) throw new Error("load");
+      u.t.min = cur.ms[0]; u.t.max = cur.ms[cur.ms.length - 1];
+      setT(isFinite(ms) ? Math.min(Math.max(ms, cur.ms[0]), cur.ms[cur.ms.length - 1]) : cur.nowMs);
+      u.msg.textContent = ""; if (sky) viewer.sky(true, 0, 0, 0);
+      u.box.querySelector(".s3d-cv").focus({ preventScroll: true });
+    } catch (e) {
+      u.msg.textContent = T("d3.fail", "The 3D data could not be loaded. Try again after the next live-map update."); console.warn("3D view:", e);
+    }
+  }
+  function close() {
+    if (!ui) return; stop(); if (viewer) { viewer.sky(false); viewer.setActive(false); }
+    if (document.fullscreenElement) try { document.exitFullscreen(); } catch (e) { /* ignore */ }
+    ui.box.hidden = true; if (ui.box._onClose) ui.box._onClose();
+  }
+  window.Live3D = { open, close, get open_() { return !!(ui && !ui.box.hidden); } };
+})();

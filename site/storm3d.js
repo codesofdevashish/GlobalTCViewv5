@@ -64,6 +64,7 @@
   const FRAG = `precision highp float; precision highp sampler3D;
   uniform sampler3D tA, tB; uniform float mixT, H, lnTop, pBot, pSpan, steps, mode, time; uniform vec3 bmin, bmax; uniform vec2 half_;
   uniform vec3 thr, on; uniform vec4 rng; uniform vec3 lightDir;
+  uniform float ys, skyFade, bright; uniform vec3 sunCol, skyCol, haze;   // sky view only: 1, 0, 1 and the usual colours otherwise
   in vec3 vW; out vec4 fragColor;
   vec3 tc(vec3 p) { float pr = pBot * exp(-p.y / H * lnTop); return vec3(p.x / (2.0 * half_.x) + 0.5, -p.z / (2.0 * half_.y) + 0.5, (pBot - pr) / pSpan); }
   vec4 smp(vec3 p) { vec3 c = tc(p); return mix(texture(tA, c), texture(tB, c), mixT); }
@@ -88,12 +89,14 @@
     float d = smoothstep(thr.z - 12.0, thr.z + 9.0, f.z) * (0.6 + 0.4 * smoothstep(0.0, 2.5, f.y));
     if (d <= 0.0) return 0.0;
     float n = fbm(p * vec3(9.0, 14.0, 9.0) + vec3(time * 0.03, 0.0, time * 0.02));
+    if (skyFade > 0.0) n += 0.22 * (vn(p * vec3(38.0, 60.0, 38.0) + vec3(time * 0.05, 0.0, 0.0)) - 0.5);   // sky view: finer texture seen from below
     d *= smoothstep(0.25, 0.75, n + 0.35 * d);
     float base = smoothstep(0.03, 0.10, p.y);                // cloud base a little above the sea
     return d * base;
   }
   void main() {
-    vec3 ro = cameraPosition, rd = normalize(vW - ro), inv = 1.0 / rd;
+    vec3 sc = vec3(1.0, 1.0 / ys, 1.0);                       // the sky view flattens the scene: march in unflattened box space
+    vec3 ro = cameraPosition * sc, rd = normalize(vW * sc - ro), inv = 1.0 / rd;
     vec3 t0 = (bmin - ro) * inv, t1 = (bmax - ro) * inv, tl = min(t0, t1), th = max(t0, t1);
     float tn = max(max(max(tl.x, tl.y), tl.z), 0.0), tf = min(min(th.x, th.y), th.z);
     if (tf <= tn) discard;
@@ -103,14 +106,16 @@
       if (float(i) >= steps || acc.a > 0.98) break;
       float t = tn + jit + float(i) * dt; vec3 p = ro + rd * t;
       if (mode < 0.5) {                                        // ---- clouds
-        float d = dens(p) * on.z;
+        float far = skyFade * smoothstep(0.30, 0.92, length((p - ro).xz));   // sky view: clouds melt into the haze towards the horizon
+        float d = dens(p) * on.z * (1.0 - far);
         if (d > 0.002) {
           float sh = 0.0;                                      // light reaching this point through the cloud above it
           for (int j = 1; j <= 4; j++) sh += dens(p + lightDir * 0.06 * float(j));
           float lt = exp(-sh * 2.6);
           float hy = clamp(p.y / H, 0.0, 1.0);
-          vec3 sun = vec3(1.0, 0.97, 0.92), sky = vec3(0.50, 0.60, 0.74);
+          vec3 sun = sunCol, sky = skyCol;
           vec3 col = mix(sky * (0.45 + 0.25 * hy), sun, lt) * (0.55 + 0.45 * hy);   // darker, bluer cloud bases; bright tops
+          col = mix(col, haze, far * 0.8);
           float a = 1.0 - exp(-d * dt * 26.0);
           acc.rgb += (1.0 - acc.a) * a * col; acc.a += (1.0 - acc.a) * a;
         }
@@ -145,7 +150,23 @@
       prev = inside;
     }
     if (acc.a < 0.01) discard;
-    fragColor = vec4(acc.rgb / acc.a, acc.a);
+    fragColor = vec4(acc.rgb / acc.a * bright, acc.a);
+  }`;
+
+  // ------------------------------------------------------------------ sky dome (sky view): colours from the sun's height, a sun disc, stars at night
+  const SKY_V = `varying vec3 vD; void main() { vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+  const SKY_F = `uniform vec3 sun; varying vec3 vD;
+  float hs(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+  void main() {
+    vec3 v = normalize(vD); float e = sun.y, day = smoothstep(-0.12, 0.12, e), up = clamp(v.y, 0.0, 1.0);
+    vec3 zen = mix(vec3(0.010, 0.018, 0.045), vec3(0.16, 0.38, 0.78), day), hor = mix(vec3(0.03, 0.05, 0.10), vec3(0.66, 0.80, 0.94), day);
+    vec3 c = mix(hor, zen, pow(up, 0.55));
+    float cs = max(dot(v, sun), 0.0), tw = 1.0 - smoothstep(0.0, 0.32, abs(e));
+    c += vec3(1.0, 0.45, 0.15) * tw * pow(1.0 - up, 4.0) * (0.25 + 0.75 * pow(cs, 3.0)) * 0.9;      // dawn and dusk glow
+    c += vec3(1.0, 0.9, 0.7) * pow(cs, 12.0) * 0.35 * day;
+    c += vec3(1.0, 0.97, 0.88) * smoothstep(0.9993, 0.9997, cs) * step(-0.02, e);                    // the sun
+    if (day < 0.6) c += vec3(0.9, 0.95, 1.0) * step(0.9975, hs(floor(v * 260.0))) * (1.0 - day / 0.6) * up;   // stars
+    gl_FragColor = vec4(c, 1.0);
   }`;
 
   // ------------------------------------------------------------------ the viewer
@@ -162,7 +183,9 @@
         <button type="button" data-a="reset" title="Back to the starting view">Reset</button>
         <button type="button" data-a="top" title="Look straight down">Top</button>
         <button type="button" data-a="side" title="Look from the side">Side</button>
+        <button type="button" data-a="sky" aria-pressed="false" title="Stand on the surface and look at the sky (or zoom all the way in)">☁ <i>Sky</i></button>
       </div>
+      <div class="s3d-skyhud" hidden><span class="s3d-skytxt"></span><button type="button" data-a="unsky">Back to 3D</button></div>
       <div class="s3d-tools" role="toolbar" aria-label="View tools">
         <button type="button" data-a="legend" aria-pressed="true" title="Show or hide the legend" aria-label="Legend"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h3M4 12h3M4 18h3M10 6h10M10 12h10M10 18h10"/></svg></button>
         <button type="button" data-a="panel" aria-expanded="false" aria-controls="s3d-panel" title="Layers, heights and thresholds" aria-label="Layers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5z"/><path d="m3 13 9 5 9-5"/></svg></button>
@@ -202,6 +225,10 @@
       </div>
       <p class="s3d-msg" hidden></p>`;
     const cv = host.querySelector(".s3d-cv"), q = (s) => host.querySelector(s);
+    if (opts.title) q(".s3d-title").textContent = opts.title;                      // the live map's box has its own wording
+    if (opts.note) q(".s3d-panel .s3d-note").textContent = opts.note;
+    if (opts.life) q('[data-r="life"]').textContent = opts.life;
+    if (opts.noVideo) q('[data-r="watch"]').hidden = true;
     let renderer;
     try { renderer = new T.WebGLRenderer({ canvas: cv, antialias: !LITE, alpha: false, powerPreference: LITE ? "default" : "high-performance" }); }
     catch (e) { q(".s3d-msg").hidden = false; q(".s3d-msg").textContent = "Your browser could not start 3D graphics."; return null; }
@@ -217,7 +244,7 @@
 
     // ---- state
     const S = { hdr: null, s0: 0, s1: 0, mix: 0, ms: NaN, active: false, flow: true, spin: false, kb: 0, kt: 0, slev: 0,
-                show: { col: false, up: false, cloud: true, parts: true, stream: false, floor: true }, style: "clouds", vth: 0.30, wth: 1.2, rth: 85, cth: 0.05, pspd: 6, push: 0, q: 1, legend: !LITE,
+                show: { col: false, up: false, cloud: true, parts: true, stream: false, floor: true }, sky: false, style: "clouds", vth: 0.30, wth: 1.2, rth: 85, cth: 0.05, pspd: 6, push: 0, q: 1, legend: !LITE,
                 dirty: true, lastBuild: 0, built: "" };
     const orbit = { az: -0.75, el: 0.3, dist: 3.5, tx: 0, ty: 0.42, tz: 0 };
     const HOME = { ...orbit };
@@ -228,7 +255,8 @@
       uniforms: { tA: { value: null }, tB: { value: null }, mixT: { value: 0 }, H: { value: H }, lnTop: { value: 1 }, pBot: { value: 1000 }, pSpan: { value: 800 },
         steps: { value: LITE ? 96 : 170 }, bmin: { value: new T.Vector3() }, bmax: { value: new T.Vector3() }, half_: { value: new T.Vector2(1, 1) },
         thr: { value: new T.Vector3(30, 1.2, 90) }, on: { value: new T.Vector3(0, 0, 1) }, rng: { value: new T.Vector4() }, mode: { value: 0 }, time: { value: 0 }, hasCW: { value: 0 }, cwHi: { value: 3e-3 }, cth: { value: 0.05 },
-        lightDir: { value: new T.Vector3(0.4, 0.8, 0.45).normalize() } } }) : null;
+        lightDir: { value: new T.Vector3(0.4, 0.8, 0.45).normalize() }, ys: { value: 1 }, skyFade: { value: 0 }, bright: { value: 1 },
+        sunCol: { value: new T.Vector3(1.0, 0.97, 0.92) }, skyCol: { value: new T.Vector3(0.50, 0.60, 0.74) }, haze: { value: new T.Vector3(0.6, 0.7, 0.8) } } }) : null;
     const vol = gl2 ? new T.Mesh(boxGeo, volMat) : null; if (vol) { vol.renderOrder = 3; root.add(vol); }
     const floorCv = document.createElement("canvas"); floorCv.width = floorCv.height = LITE ? 256 : 384;
     const floorTex = new T.CanvasTexture(floorCv);
@@ -245,6 +273,11 @@
     const P = { gx: new Float32Array(NP), gy: new Float32Array(NP), gk: new Float32Array(NP), age: new Float32Array(NP), life: new Float32Array(NP),
                 hist: new Float32Array(NP * TRAIL * 3), sp: new Float32Array(NP) };
     const labels = new T.Group(); root.add(labels);
+    // sky view: a dome coloured by the real sun position, and the ground under your feet
+    const skyMat = new T.ShaderMaterial({ side: T.BackSide, depthTest: false, depthWrite: false, fog: false, uniforms: { sun: { value: new T.Vector3(0, 1, 0) } },
+      vertexShader: SKY_V, fragmentShader: SKY_F });
+    const dome = new T.Mesh(new T.SphereGeometry(20, 48, 24), skyMat); dome.renderOrder = -10; dome.visible = false; dome.frustumCulled = false; scene.add(dome);
+    const ground = new T.Mesh(new T.CircleGeometry(6, 72), new T.MeshBasicMaterial({ color: 0x223322 })); ground.rotation.x = -Math.PI / 2; ground.visible = false; scene.add(ground);
 
     // ---- geometry helpers
     const G = { hx: 1, hz: 1 };
@@ -398,7 +431,7 @@
       const out = isFinite(S.ms) && (S.ms < h.t[0] - 36e5 || S.ms > h.t[h.t.length - 1] + 36e5);
       const msg = q(".s3d-msg"); msg.hidden = !out;
       if (out) msg.textContent = `The 3D data covers ${h.times[0].slice(0, 16).replace("T", " ")} to ${h.times[h.times.length - 1].slice(0, 16).replace("T", " ")} UTC. Move the timeline into that period.`;
-      uniforms(); S.dirty = true;
+      uniforms(); skyLight(); S.dirty = true;
     }
     function uniforms() {
       if (!vol || !S.hdr) return;
@@ -435,6 +468,7 @@
 
     // ---- camera: orbit, zoom, pan (mouse, wheel, touch)
     function placeCam() {
+      if (S.sky) return placeSky();
       orbit.el = Math.max(-0.15, Math.min(1.53, orbit.el)); orbit.dist = Math.max(1.4, Math.min(12, orbit.dist));
       cam.position.set(orbit.tx + orbit.dist * Math.cos(orbit.el) * Math.sin(orbit.az), orbit.ty + orbit.dist * Math.sin(orbit.el), orbit.tz + orbit.dist * Math.cos(orbit.el) * Math.cos(orbit.az));
       cam.lookAt(orbit.tx, orbit.ty, orbit.tz); S.dirty = true;
@@ -446,30 +480,109 @@
     cv.addEventListener("pointermove", (e) => {
       if (!ptr.has(e.pointerId)) return; const [x0, y0] = ptr.get(e.pointerId), dx = e.clientX - x0, dy = e.clientY - y0; ptr.set(e.pointerId, [e.clientX, e.clientY]);
       if (Math.abs(dx) + Math.abs(dy) > 1) moved = true;
-      if (ptr.size === 2) { const [a, b] = [...ptr.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) orbit.dist *= pinch / d; pinch = d; pan(dx / 2, dy / 2); }
+      if (S.sky) {
+        if (ptr.size === 2) { const [a, b] = [...ptr.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+          if (pinch) { if (d < pinch && SKY.fov >= 89.5) { SKY.push += (pinch - d); if (SKY.push > 120) { exitSky(); pinch = d; return; } } SKY.fov *= pinch / d; } pinch = d; }
+        else { const k = SKY.fov / 72; SKY.yaw += dx * 0.0045 * k; SKY.pitch += dy * 0.0045 * k; }
+        placeSky(); return;
+      }
+      if (ptr.size === 2) { const [a, b] = [...ptr.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+        if (pinch) { if (d > pinch && orbit.dist <= 1.41) { SKY.push += d - pinch; if (SKY.push > 140) { skyHere(); pinch = d; return; } } orbit.dist *= pinch / d; } pinch = d; pan(dx / 2, dy / 2); }
       else if (panMode) pan(dx, dy); else { orbit.az -= dx * 0.008; orbit.el += dy * 0.006; }
       placeCam(); });
     const up = (e) => { ptr.delete(e.pointerId); if (ptr.size < 2) pinch = 0; };
     cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
-    cv.addEventListener("wheel", (e) => { e.preventDefault(); orbit.dist *= Math.exp(e.deltaY * 0.0012); placeCam(); }, { passive: false });
+    cv.addEventListener("wheel", (e) => { e.preventDefault();
+      if (S.sky) { if (e.deltaY > 0 && SKY.fov >= 89.5) { SKY.push += e.deltaY; if (SKY.push > 260) exitSky(); return; }
+        SKY.push = 0; SKY.fov *= Math.exp(e.deltaY * 0.001); placeSky(); return; }
+      if (e.deltaY < 0 && orbit.dist <= 1.41) { SKY.push += -e.deltaY; if (SKY.push > 260) skyHere(); return; }   // keep zooming in: land on the surface
+      SKY.push = 0; orbit.dist *= Math.exp(e.deltaY * 0.0012); placeCam(); }, { passive: false });
+    function skyHere() { enterSky(orbit.tx, orbit.tz, orbit.az + Math.PI); }
     function pan(dx, dy) { const s = orbit.dist * 0.0016, ca = Math.cos(orbit.az), sa = Math.sin(orbit.az);
       orbit.tx -= (dx * ca) * s; orbit.tz -= (-dx * sa) * s; orbit.ty += dy * s * Math.cos(orbit.el); }
     cv.addEventListener("keydown", (e) => { const k = e.key; let used = true;
+      if (S.sky) { if (k === "ArrowLeft") SKY.yaw += 0.08; else if (k === "ArrowRight") SKY.yaw -= 0.08; else if (k === "ArrowUp") SKY.pitch += 0.06; else if (k === "ArrowDown") SKY.pitch -= 0.06;
+        else if (k === "+" || k === "=") SKY.fov *= 0.9; else if (k === "-") SKY.fov *= 1.1; else if (k === "Escape" && !isFull()) exitSky(); else used = false;
+        if (used) { e.preventDefault(); placeSky(); } return; }
       if (k === "ArrowLeft") orbit.az += 0.08; else if (k === "ArrowRight") orbit.az -= 0.08; else if (k === "ArrowUp") orbit.el += 0.06; else if (k === "ArrowDown") orbit.el -= 0.06;
       else if (k === "+" || k === "=") orbit.dist *= 0.9; else if (k === "-") orbit.dist *= 1.1; else used = false;
       if (used) { e.preventDefault(); stopSpin(); placeCam(); } });
     function stopSpin() { if (S.spin) { S.spin = false; q('[data-a="spin"]').setAttribute("aria-pressed", "false"); } }
+
+    // ---- sky view: stand at the surface and look up. The scene is flattened to about 8 times the true height
+    // (instead of about 100 times) so the clouds form a sky, not towers; clouds fade into haze towards the horizon.
+    const SKY = { x: 0, z: 0, yaw: 0, pitch: 0.32, fov: 72, push: 0, ys: 1 }, FOG0 = scene.fog;
+    const skyYs = () => Math.min(0.25, 8 * (12 / (S.hdr.half * 111.2)) / H);
+    function enterSky(x, z, yaw) {
+      if (!S.hdr || S.sky) return; stopSpin(); S.sky = true; SKY.push = 0;
+      SKY.x = Math.max(-0.85 * G.hx, Math.min(0.85 * G.hx, x)); SKY.z = Math.max(-0.85, Math.min(0.85, z)); SKY.yaw = yaw; SKY.pitch = 0.32; SKY.fov = 72;
+      SKY.ys = skyYs(); root.scale.y = SKY.ys; cam.near = 0.0001; dome.visible = ground.visible = true;
+      if (LITE) renderer.setPixelRatio(1);                     // phones: the sky fills every pixel with cloud, so draw fewer of them
+      if (vol) { volMat.uniforms.ys.value = SKY.ys; volMat.uniforms.skyFade.value = 1; }
+      q(".s3d-skyhud").hidden = false; q('[data-a="sky"]').setAttribute("aria-pressed", "true"); host.classList.add("s3d-skymode");
+      skyVis(); skyLight(); placeSky();
+    }
+    function exitSky() {
+      if (!S.sky) return; S.sky = false; SKY.push = 0; root.scale.y = 1;
+      if (LITE) renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25)); cam.near = 0.01; cam.fov = 38; cam.updateProjectionMatrix();
+      dome.visible = ground.visible = false; scene.fog = FOG0;
+      if (vol) { const U = volMat.uniforms; U.ys.value = 1; U.skyFade.value = 0; U.bright.value = 1; U.sunCol.value.set(1.0, 0.97, 0.92); U.skyCol.value.set(0.50, 0.60, 0.74);
+        U.lightDir.value.set(0.4, 0.8, 0.45).normalize(); }
+      q(".s3d-skyhud").hidden = true; q('[data-a="sky"]').setAttribute("aria-pressed", "false"); host.classList.remove("s3d-skymode");
+      frame.visible = labels.visible = true; floor.visible = S.show.floor; stream.visible = plane.visible = S.show.stream; parts.visible = S.show.parts;
+      orbit.tx = SKY.x * 0.6; orbit.tz = SKY.z * 0.6; orbit.dist = 1.9; placeCam();
+    }
+    function skyVis() { if (S.sky) frame.visible = labels.visible = floor.visible = plane.visible = stream.visible = parts.visible = false; }   // from the ground the particles look like rain
+    function placeSky() {
+      SKY.pitch = Math.max(-0.25, Math.min(1.5, SKY.pitch)); SKY.fov = Math.max(20, Math.min(90, SKY.fov));
+      const eye = yOf(pAt(S.kb)) * SKY.ys + 0.0004, cp = Math.cos(SKY.pitch);
+      cam.position.set(SKY.x, eye, SKY.z); cam.lookAt(SKY.x + Math.sin(SKY.yaw) * cp, eye + Math.sin(SKY.pitch), SKY.z + Math.cos(SKY.yaw) * cp);
+      if (cam.fov !== SKY.fov) { cam.fov = SKY.fov; cam.updateProjectionMatrix(); }
+      dome.position.copy(cam.position); ground.position.set(SKY.x, yOf(pAt(S.kb)) * SKY.ys - 0.0002, SKY.z); S.dirty = true;
+    }
+    function skyPlace() {                              // latitude and longitude under your feet
+      const h = S.hdr, c = h.centres[S.s0]; return [c[0] - SKY.z * h.half, c[1] + SKY.x / G.hx * h.half];
+    }
+    function sunAt(ms, lat, lon) {                     // solar elevation and azimuth (a simple formula, good to about a degree)
+      const d = new Date(ms), doy = (Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - Date.UTC(d.getUTCFullYear(), 0, 0)) / 864e5;
+      const R = Math.PI / 180, dec = -23.44 * R * Math.cos(2 * Math.PI * (doy + 10) / 365);
+      const ha = ((d.getUTCHours() + d.getUTCMinutes() / 60 + lon / 15 - 12) * 15) * R, la = lat * R;
+      const el = Math.asin(Math.sin(la) * Math.sin(dec) + Math.cos(la) * Math.cos(dec) * Math.cos(ha));
+      const az = Math.atan2(-Math.sin(ha), Math.tan(dec) * Math.cos(la) - Math.sin(la) * Math.cos(ha));   // from north, clockwise
+      return { el, az, v: new T.Vector3(Math.cos(el) * Math.sin(az), Math.sin(el), -Math.cos(el) * Math.cos(az)) };   // x east, y up, z south
+    }
+    const mixv = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t), sstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    function skyLight() {
+      if (!S.sky || !S.hdr) return;
+      const [lat, lon] = skyPlace(), sun = sunAt(isFinite(S.ms) ? S.ms : S.hdr.t[S.s0], lat, lon), e = Math.sin(sun.el);
+      const day = sstep(-0.12, 0.12, e), tw = 1 - sstep(0, 0.32, Math.abs(e));
+      skyMat.uniforms.sun.value.copy(sun.v);
+      const hor = mixv([0.03, 0.05, 0.10], [0.66, 0.80, 0.94], day);
+      const haze = mixv(hor, [1.0, 0.62, 0.42], tw * 0.35);
+      scene.fog = new T.Fog(new T.Color(...haze), 0.25, 1.25);
+      if (vol) { const U = volMat.uniforms;
+        U.sunCol.value.set(...mixv([0.30, 0.34, 0.46], mixv([1.0, 0.97, 0.92], [1.0, 0.60, 0.36], tw), day));
+        U.skyCol.value.set(...mixv([0.10, 0.13, 0.20], [0.50, 0.60, 0.74], day)); U.haze.value.set(...haze); U.bright.value = 0.55 + 0.45 * day;
+        const l = e > 0.03 ? new T.Vector3(sun.v.x, sun.v.y / SKY.ys, sun.v.z) : new T.Vector3(0, 1, 0); U.lightDir.value.copy(l.normalize()); }
+      const A = S.A, h = S.hdr; let land = 0;
+      if (A && A.land) { const gx = Math.round((SKY.x / G.hx + 1) / 2 * (h.nx - 1)), gy = Math.round((-SKY.z + 1) / 2 * (h.ny - 1)); land = A.land[gy * h.nx + gx] > 0.5; }
+      ground.material.color.setRGB(...(land ? [0.26, 0.33, 0.19] : [0.10, 0.27, 0.40]).map((x) => x * (0.15 + 0.85 * day)));
+      const ns = lat >= 0 ? "N" : "S", ew = ((lon + 540) % 360 - 180) >= 0 ? "E" : "W", lo = Math.abs((lon + 540) % 360 - 180);
+      q(".s3d-skytxt").textContent = `Sky from ${Math.abs(lat).toFixed(1)}° ${ns}, ${lo.toFixed(1)}° ${ew} · ${e > 0 ? `sun ${Math.round(sun.el * 180 / Math.PI)}° up` : "night"} · drag to look, zoom out to leave`;
+    }
 
     // ---- toolbar and panel
     host.querySelector(".s3d-bar").addEventListener("click", (e) => {
       const b = e.target.closest("button"); if (!b) return; const a = b.dataset.a;
       if (a === "flow") { S.flow = !S.flow; b.setAttribute("aria-pressed", String(S.flow)); b.querySelector("span").textContent = S.flow ? "❚❚" : "▶"; }
       else if (a === "spin") { S.spin = !S.spin; b.setAttribute("aria-pressed", String(S.spin)); }
-      else if (a === "reset") { Object.assign(orbit, HOME); placeCam(); }
-      else if (a === "top") { orbit.el = 1.53; orbit.dist = Math.max(orbit.dist, 3.6); placeCam(); }
-      else if (a === "side") { orbit.el = 0.02; placeCam(); }
+      else if (a === "sky") { if (S.sky) exitSky(); else enterSky(orbit.tx, orbit.tz, orbit.az + Math.PI); }
+      else if (a === "reset") { exitSky(); Object.assign(orbit, HOME); placeCam(); }
+      else if (a === "top") { exitSky(); orbit.el = 1.53; orbit.dist = Math.max(orbit.dist, 3.6); placeCam(); }
+      else if (a === "side") { exitSky(); orbit.el = 0.02; placeCam(); }
       S.dirty = true;
     });
+    q('[data-a="unsky"]').addEventListener("click", () => exitSky());
     host.querySelector(".s3d-tools").addEventListener("click", (e) => {
       const b = e.target.closest("button"); if (!b) return; const a = b.dataset.a;
       if (a === "panel") { const p = q(".s3d-panel"); p.hidden = !p.hidden; b.setAttribute("aria-expanded", String(!p.hidden)); menu(false); }
@@ -540,13 +653,13 @@
       else if (k === "rth") { S.rth = +el.value; out("rth", `${el.value} %`); out("rh", el.value); }
       else if (k === "cth") { S.cth = el.value / 100; out("cth", `${S.cth.toFixed(2)} g/kg`); cloudText(); }
       else if (k === "pspd") { S.pspd = +el.value; out("pspd", `×${el.value}`); }
-      floor.visible = S.show.floor; parts.visible = S.show.parts; stream.visible = plane.visible = S.show.stream;
+      floor.visible = S.show.floor; parts.visible = S.show.parts; stream.visible = plane.visible = S.show.stream; skyVis();
       S.built = ""; uniforms(); S.dirty = true;
     });
     function setStyle(v) {
       S.style = v; const structure = v === "structure";
       S.show.col = structure; q('[data-k="col"]').checked = structure;
-      S.show.stream = structure; q('[data-k="stream"]').checked = structure; stream.visible = plane.visible = structure;
+      S.show.stream = structure; q('[data-k="stream"]').checked = structure; stream.visible = plane.visible = structure; skyVis();
       strMat.opacity = structure ? 0.72 : 0.45;
       S.rth = structure ? 90 : 85; q('[data-k="rth"]').value = S.rth; out("rth", `${S.rth} %`); out("rh", S.rth);
     }
@@ -573,7 +686,7 @@
         if (opts.onTime) opts.onTime(S.ms);
         if (S.autoT >= S.hdr.t[S.hdr.t.length - 1] + 2e6) stopRec();
       }
-      if (S.spin) { orbit.az += dt * 0.25; placeCam(); }
+      if (S.spin) { if (S.sky) { SKY.yaw += dt * 0.06; placeSky(); } else { orbit.az += dt * 0.25; placeCam(); } }
       const key = `${S.s0}|${S.s1}|${S.mix.toFixed(2)}|${S.kb}|${S.kt}|${S.slev}`;
       if (key !== S.built && now - S.lastBuild > (LITE ? 220 : 120)) { S.built = key; S.lastBuild = now; buildFloor(); buildStream(); }
       if (S.flow && S.show.parts) { stepParticles(dt); S.dirty = true; }
@@ -597,12 +710,13 @@
 
     // ---- public
     const api = {
-      async load(url) {
+      async load(url, buf) {                           // buf: an ArrayBuffer already in memory (the live map builds its own box)
         if (api.url === url && S.hdr) return true;
+        exitSky();
         api.url = url; S.hdr = null; q(".s3d-msg").hidden = false; q(".s3d-msg").textContent = "Loading the 3D structure…";
         try {
-          const r = await fetch(url); if (!r.ok) throw new Error(r.status);
-          const hdr = parse(await r.arrayBuffer()); if (api.url !== url) return false;
+          if (!buf) { const r = await fetch(url); if (!r.ok) throw new Error(r.status); buf = await r.arrayBuffer(); }
+          const hdr = parse(buf); if (api.url !== url) return false;
           S.hdr = hdr; G.hz = 1; G.hx = Math.cos(hdr.centres[hdr.centres.length - 1][0] * Math.PI / 180);
           const nz = hdr.nz;
           if (vol) { volMat.uniforms.lnTop.value = hdr.lnTop; volMat.uniforms.pBot.value = hdr.levels[0]; volMat.uniforms.pSpan.value = hdr.levels[0] - hdr.levels[nz - 1]; volMat.uniforms.half_.value.set(G.hx, G.hz); }
@@ -623,6 +737,7 @@
       setTime(ms) { if (S.autoT != null) return; S.ms = ms; applyTime(); kick(); },
       setVideo(url, name) { const a = q(".s3d-dl"); a.hidden = !url; if (url) { a.href = url; a.download = `${(name || "storm").replace(/[^A-Za-z0-9_-]+/g, "_")}_3D_video.mp4`; } opts.name = name || opts.name; },
       fullscreen(on) { full(on); },
+      sky(on, x, z, yaw) { if (!on) return exitSky(); enterSky(x != null ? x : orbit.tx, z != null ? z : orbit.tz, yaw != null ? yaw : orbit.az + Math.PI); },
       setActive(on) { S.active = !!on; last = 0; if (on) { S.dirty = true; kick(); } },
       range() { return S.hdr ? [S.hdr.t[0], S.hdr.t[S.hdr.t.length - 1]] : null; },
       get ready() { return !!S.hdr; },
