@@ -27,9 +27,7 @@
     hdr.t = hdr.times.map((s) => Date.parse(s.replace("Z", ":00Z")));
     hdr.lnTop = Math.log(hdr.levels[0] / hdr.levels[hdr.levels.length - 1]);
     hdr.idx = Object.fromEntries(hdr.vars.map((v, i) => [v.name, i]));
-    hdr.hasCW = false;                                   // does this file carry model cloud water and ice?
-    if (hdr.idx.cw != null) { const o = hdr.idx.cw * n3; for (let s = 0; s < hdr.times.length && !hdr.hasCW; s++) { const b = s * per + o;
-      for (let j = 0; j < n3; j += 7) if (hdr.raw[b + j] !== 255 && hdr.raw[b + j] > 0) { hdr.hasCW = true; break; } } }
+    hdr.hasCW = false;                                   // clouds are drawn from humidity (the 24 Dec look); any cloud water in the file is ignored
     hdr.cwHi = hdr.idx.cw != null ? hdr.vars[hdr.idx.cw].hi : 3e-3;
     return hdr;
   }
@@ -51,10 +49,9 @@
     if (!hdr.tex) hdr.tex = new Map();
     if (hdr.tex.has(s)) return hdr.tex.get(s);
     const n3 = hdr.n3, base = s * hdr.per, r = hdr.raw, a = new Uint8Array(n3 * 4);
-    const ov = base + hdr.idx.vo * n3, ow = base + hdr.idx.w * n3, orh = base + hdr.idx.rh * n3, oc = hdr.idx.cw != null ? base + hdr.idx.cw * n3 : -1;
-    for (let j = 0; j < n3; j++) { const v = r[ov + j], w = r[ow + j], h = r[orh + j], c = oc >= 0 ? r[oc + j] : 255;
-      const bad = v === 255 || w === 255;
-      a[j * 4] = bad ? 0 : v; a[j * 4 + 1] = bad ? 255 : w; a[j * 4 + 2] = h === 255 ? 0 : h; a[j * 4 + 3] = c === 255 ? 0 : c; }
+    const ov = base + hdr.idx.vo * n3, ow = base + hdr.idx.w * n3, orh = base + hdr.idx.rh * n3;
+    for (let j = 0; j < n3; j++) { const v = r[ov + j], w = r[ow + j], h = r[orh + j];
+      a[j * 4] = v; a[j * 4 + 1] = w; a[j * 4 + 2] = h; a[j * 4 + 3] = v === 255 || w === 255 ? 0 : 255; }
     const t = new T.Data3DTexture(a, hdr.nx, hdr.ny, hdr.nz);
     t.format = T.RGBAFormat; t.type = T.UnsignedByteType; t.minFilter = t.magFilter = T.LinearFilter;
     t.wrapS = t.wrapT = t.wrapR = T.ClampToEdgeWrapping; t.unpackAlignment = 1; t.needsUpdate = true;
@@ -66,16 +63,13 @@
   const VERT = `out vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
   const FRAG = `precision highp float; precision highp sampler3D;
   uniform sampler3D tA, tB; uniform float mixT, H, lnTop, pBot, pSpan, steps, mode, time; uniform vec3 bmin, bmax; uniform vec2 half_;
-  uniform vec3 thr, on; uniform vec4 rng; uniform vec3 lightDir; uniform float hasCW, cwHi, cth;
+  uniform vec3 thr, on; uniform vec4 rng; uniform vec3 lightDir;
   in vec3 vW; out vec4 fragColor;
   vec3 tc(vec3 p) { float pr = pBot * exp(-p.y / H * lnTop); return vec3(p.x / (2.0 * half_.x) + 0.5, -p.z / (2.0 * half_.y) + 0.5, (pBot - pr) / pSpan); }
   vec4 smp(vec3 p) { vec3 c = tc(p); return mix(texture(tA, c), texture(tB, c), mixT); }
   vec3 fld(vec4 s) { float k = 255.0 / 254.0;
     return vec3((rng.x + s.r * k * (rng.y - rng.x)) * 1e5, -(rng.z + s.g * k * (rng.w - rng.z)), s.b * k * 100.0); }
-  bool bad(vec4 s) { return s.g > 0.996; }                 // no data (omega byte 255)
-  float qc(vec4 s) { float x = s.a * 255.0 / 254.0; return x * x * cwHi * 1000.0; }   // cloud water + ice, g/kg
-  float cloudF(vec4 s, vec3 f) { return hasCW > 0.5 ? qc(s) - cth : f.z - thr.z; }    // >0 inside cloud
-  float ch(vec3 p, int i) { vec4 s = smp(p); if (bad(s)) return -1e4; vec3 f = fld(s); f.xy -= thr.xy; return i == 0 ? f.x : (i == 1 ? f.y : cloudF(s, f)); }
+  float ch(vec3 p, int i) { vec4 s = smp(p); if (s.a < 0.5) return -1e4; vec3 f = fld(s) - thr; return i == 0 ? f.x : (i == 1 ? f.y : f.z); }
   vec3 jet(float x) { x = clamp(x, 0.0, 1.0);
     vec3 c = mix(vec3(0.10, 0.20, 0.85), vec3(0.05, 0.60, 0.95), smoothstep(0.0, 0.2, x));
     c = mix(c, vec3(0.25, 0.85, 0.65), smoothstep(0.2, 0.4, x)); c = mix(c, vec3(0.75, 0.90, 0.25), smoothstep(0.4, 0.55, x));
@@ -89,10 +83,9 @@
   float fbm(vec3 p) { return 0.55 * vn(p) + 0.28 * vn(p * 2.03 + 7.1) + 0.17 * vn(p * 4.1 + 3.7); }
   // cloud density: humid air above the threshold, thickened where air rises, broken up by the texture
   float dens(vec3 p) {
-    vec4 s = smp(p); if (bad(s)) return 0.0;
+    vec4 s = smp(p); if (s.a < 0.5) return 0.0;
     vec3 f = fld(s);
-    float d = hasCW > 0.5 ? smoothstep(cth * 0.35, cth * 3.0, qc(s))                     // model cloud water + ice
-                          : smoothstep(thr.z - 12.0, thr.z + 9.0, f.z) * (0.6 + 0.4 * smoothstep(0.0, 2.5, f.y));   // or humid air
+    float d = smoothstep(thr.z - 12.0, thr.z + 9.0, f.z) * (0.6 + 0.4 * smoothstep(0.0, 2.5, f.y));
     if (d <= 0.0) return 0.0;
     float n = fbm(p * vec3(9.0, 14.0, 9.0) + vec3(time * 0.03, 0.0, time * 0.02));
     d *= smoothstep(0.25, 0.75, n + 0.35 * d);
@@ -123,7 +116,7 @@
         }
         if (on.x > 0.5 || on.y > 0.5) {                         // optional see-through shells in cloud mode
           vec4 s = smp(p);
-          if (!bad(s)) { vec3 f = fld(s) - thr; float g = 0.0; vec3 c = vec3(0.0);
+          if (s.a > 0.5) { vec3 f = fld(s) - thr; float g = 0.0; vec3 c = vec3(0.0);
             if (on.x > 0.5 && f.x > 0.0) { g = 0.05; c = jet(clamp(p.y / H, 0.0, 1.0)); }
             if (on.y > 0.5 && f.y > 0.0) { g = 0.06; c = vec3(1.0, 0.55, 0.25); }
             if (g > 0.0) { acc.rgb += (1.0 - acc.a) * g * c; acc.a += (1.0 - acc.a) * g; } }
@@ -131,9 +124,8 @@
         continue;
       }
       vec4 s = smp(p);                                         // ---- structure surfaces
-      if (bad(s)) { prev = vec3(0.0); continue; }
-      vec3 f0 = fld(s); vec3 inside = vec3(step(thr.x, f0.x), step(thr.y, f0.y), step(0.0, cloudF(s, f0))) * on;
-      if (i == 0) { prev = inside; continue; }                   // no surfaces drawn where the box walls cut through
+      if (s.a < 0.5) { prev = vec3(0.0); continue; }
+      vec3 inside = step(thr, fld(s)) * on;
       for (int k = 0; k < 3; k++) {
         if (inside[k] < 0.5 || prev[k] > 0.5) continue;
         float a0 = t - dt, a1 = t;
@@ -214,7 +206,7 @@
     try { renderer = new T.WebGLRenderer({ canvas: cv, antialias: !LITE, alpha: false, powerPreference: LITE ? "default" : "high-performance" }); }
     catch (e) { q(".s3d-msg").hidden = false; q(".s3d-msg").textContent = "Your browser could not start 3D graphics."; return null; }
     const gl2 = renderer.capabilities.isWebGL2;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, LITE ? 1.0 : 1.75));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, LITE ? 1.25 : 1.75));
     const scene = new T.Scene();
     { const c = document.createElement("canvas"); c.width = 4; c.height = 256; const x = c.getContext("2d"), g = x.createLinearGradient(0, 0, 0, 256);
       g.addColorStop(0, "#02060d"); g.addColorStop(0.55, "#0a1a2e"); g.addColorStop(1, "#14304d"); x.fillStyle = g; x.fillRect(0, 0, 4, 256);
@@ -234,7 +226,7 @@
     const boxGeo = new T.BoxGeometry(1, 1, 1);
     const volMat = gl2 ? new T.ShaderMaterial({ glslVersion: T.GLSL3, vertexShader: VERT, fragmentShader: FRAG, side: T.BackSide, transparent: true, depthWrite: false,
       uniforms: { tA: { value: null }, tB: { value: null }, mixT: { value: 0 }, H: { value: H }, lnTop: { value: 1 }, pBot: { value: 1000 }, pSpan: { value: 800 },
-        steps: { value: LITE ? 72 : 170 }, bmin: { value: new T.Vector3() }, bmax: { value: new T.Vector3() }, half_: { value: new T.Vector2(1, 1) },
+        steps: { value: LITE ? 96 : 170 }, bmin: { value: new T.Vector3() }, bmax: { value: new T.Vector3() }, half_: { value: new T.Vector2(1, 1) },
         thr: { value: new T.Vector3(30, 1.2, 90) }, on: { value: new T.Vector3(0, 0, 1) }, rng: { value: new T.Vector4() }, mode: { value: 0 }, time: { value: 0 }, hasCW: { value: 0 }, cwHi: { value: 3e-3 }, cth: { value: 0.05 },
         lightDir: { value: new T.Vector3(0.4, 0.8, 0.45).normalize() } } }) : null;
     const vol = gl2 ? new T.Mesh(boxGeo, volMat) : null; if (vol) { vol.renderOrder = 3; root.add(vol); }
@@ -246,7 +238,7 @@
     const strMat = new T.LineBasicMaterial({ color: 0xffe14d, transparent: true, opacity: 0.45 });
     const stream = new T.LineSegments(new T.BufferGeometry(), strMat); stream.renderOrder = 2; root.add(stream);
     const plane = new T.LineSegments(new T.BufferGeometry(), new T.LineBasicMaterial({ color: 0xffe14d, transparent: true, opacity: 0.55 })); root.add(plane);
-    const NP = LITE ? 700 : 2000, TRAIL = 14;
+    const NP = LITE ? 900 : 2000, TRAIL = 14;
     const pPos = new Float32Array(NP * (TRAIL - 1) * 2 * 3), pCol = new Float32Array(NP * (TRAIL - 1) * 2 * 4);
     const pGeo = new T.BufferGeometry(); pGeo.setAttribute("position", new T.BufferAttribute(pPos, 3)); pGeo.setAttribute("color", new T.BufferAttribute(pCol, 4));
     const parts = new T.LineSegments(pGeo, new T.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: T.AdditiveBlending })); parts.renderOrder = 4; parts.frustumCulled = false; root.add(parts);
@@ -573,7 +565,6 @@
       const c = renderer.getSize(new T.Vector2()); if (c.x !== w || c.y !== h) { renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); S.dirty = true; } return true; }
     function frameFn(now) {
       raf = 0; if (!S.active || !visible || !S.hdr || document.hidden) return;
-      if (LITE && last && now - last < 30 && !REC.r) { kick(); return; }          // phones: about 30 frames a second is plenty
       const dt = Math.min(0.1, last ? (now - last) / 1000 : 0.016); last = now;
       if (!size()) { kick(); return; }
       quality(dt);
@@ -594,6 +585,7 @@
     // adaptive quality: fewer raymarch steps and pixels when frames are slow, more when there is room
     const QS = { slow: 0, fast: 0, ema: 0.016, base: Math.min(window.devicePixelRatio || 1, LITE ? 1.25 : 1.75), steps: LITE ? 72 : 170 };
     function quality(dt) {
+      return;                                            // fixed quality, as on 24 Dec (no automatic lowering)
       if (REC.r) return; QS.ema = QS.ema * 0.92 + dt * 0.08;
       if (QS.ema > 1 / 22) { if (++QS.slow > 30 && S.q > 0.45) { S.q = Math.max(0.45, S.q - 0.15); apply(); QS.slow = 0; } } else QS.slow = 0;
       if (QS.ema < 1 / 50) { if (++QS.fast > 180 && S.q < 1) { S.q = Math.min(1, S.q + 0.1); apply(); QS.fast = 0; } } else QS.fast = 0;
