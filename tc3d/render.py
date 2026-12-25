@@ -72,7 +72,7 @@ GFS_VARS   = ["UGRD", "VGRD", "VVEL", "ABSV"]   # u, v, omega (Pa/s), absolute v
 ENV_VARS   = ["RH", "TMP", "LAND"]             # environment: humidity, surface (sea) temperature, land mask
 ENV_LEVELS = [200]                              # 200 hPa winds for 850-200 hPa deep-layer shear
 CUBE_LEVELS = [1000, 950, 900, 850, 800, 750, 700, 650, 600, 550, 500, 450, 400, 350, 300, 250, 200]   # interactive 3D view
-CUBE_VARS  = ["UGRD", "VGRD", "VVEL", "RH"]     # what the interactive view needs at every height
+CUBE_VARS  = ["UGRD", "VGRD", "VVEL", "RH", "CLMR", "ICMR"]   # interactive view, every height (CLMR/ICMR: cloud water and ice)
 NOMADS_FLT = "https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_0p25.pl"
 NOMADS_PUB = "https://nomads.ncep.noaa.gov/pub/data/nccf/com/gfs/prod"
 AWS_PUB    = "https://noaa-gfs-bdp-pds.s3.amazonaws.com"
@@ -97,7 +97,7 @@ def _fetch_nomads(cyc, fh, out, sess):
     prm = {"dir": "/" + d, "file": f, "subregion": "",
            "toplat": la1 + 1, "bottomlat": la0 - 1,
            "leftlon": (lo0 - 1) % 360, "rightlon": (lo1 + 1) % 360}
-    for v in GFS_VARS + ENV_VARS:
+    for v in GFS_VARS + ENV_VARS + ["CLMR", "ICMR"]:
         prm[f"var_{v}"] = "on"
     for p in sorted(set(CFG["levels"]) | set(ENV_LEVELS) | set(CUBE_LEVELS)):
         prm[f"lev_{p}_mb"] = "on"
@@ -162,10 +162,13 @@ def _read_grib(path):
     have = [p_ for p_ in allp if all(p_ in iso[k].pressure_level.values for k in ("u", "v", "w"))]
     full = {k: iso[k].sel(pressure_level=have) for k in ("u", "v", "w")}
     if "r" in iso: full["r"] = iso["r"].reindex(pressure_level=have)
+    qc = [iso[k].reindex(pressure_level=have) for k in ("clwmr", "clmr", "icmr", "ciwc", "clwc") if k in iso]   # cloud water + cloud ice
+    if qc: full["cw"] = sum(x.fillna(0) for x in qc)
     f = 2 * 7.292e-5 * np.sin(np.deg2rad(main["u"].latitude))
     out = xr.Dataset(dict(u=full["u"], v=full["v"], w=full["w"], vo=(main["absv"] - f).reindex(pressure_level=have)))
     nan3 = xr.full_like(out["u"], np.nan); nan2 = nan3.isel(pressure_level=0, drop=True)
     out["rh"] = full["r"] if full.get("r") is not None else nan3
+    out["cw"] = full["cw"] if full.get("cw") is not None else nan3        # kg/kg; NaN when GFS did not send it
     for k, name in (("u200", "u"), ("v200", "v")):
         a = iso.get(name)
         out[k] = a.sel(pressure_level=200, drop=True) if a is not None and 200 in a.pressure_level.values else nan2
@@ -257,7 +260,7 @@ def download_gfs(out=None, cache=None, step_h=3):
     ds = xr.concat(fields, "time")
     ds["is_fcst"] = ("time", np.array(flags, "float32"))
     if CFG.get("cube_src"):                         # 3-hourly, every height: source of the interactive 3D view
-        try: ds[["u", "v", "w", "rh", "sst", "land", "is_fcst"]].to_netcdf(CFG["cube_src"])
+        try: ds[[k for k in ("u", "v", "w", "rh", "cw", "sst", "land", "is_fcst") if k in ds]].to_netcdf(CFG["cube_src"])
         except Exception as e: print(f"  3D view source not saved: {e}")
     ds = ds.sel(pressure_level=[p_ for p_ in ds.pressure_level.values if min(CFG["levels"]) <= p_ <= max(CFG["levels"])])
     hourly = pd.date_range(ds.time.values[0], ds.time.values[-1], freq="1h")
