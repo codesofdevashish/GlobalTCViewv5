@@ -137,7 +137,7 @@ def test_storm_3d_cube_export(tmp_path):
     b = out.read_bytes(); n = struct.unpack("<I", b[:4])[0]; h = json.loads(b[4:4 + n])
     nx, ny, nz = h["nx"], h["ny"], h["nz"]; per = len(h["vars"]) * nz * ny * nx + len(h["sfc"]) * ny * nx
     assert len(b) - 4 - n == per * len(h["times"]) and h["centres"][0] == [15.0, 85.0]
-    assert [v["name"] for v in h["vars"]][-1] == "cw" and h["vars"][-1].get("enc") == "sqrt"
+    assert [v["name"] for v in h["vars"]] == ["u", "v", "w", "rh", "vo"]
     d = np.frombuffer(b, np.uint8, offset=4 + n)[:per]
     def var(i):
         x = h["vars"][i]; a = d[i * nz * ny * nx:(i + 1) * nz * ny * nx].reshape(nz, ny, nx).astype(float)
