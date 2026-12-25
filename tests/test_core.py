@@ -184,3 +184,27 @@ def test_gfs_steps_kept_between_days(tmp_path, monkeypatch):
     old = d2.u.sel(time="2026-12-10 06:00").isel(pressure_level=0)
     assert np.isnan(old.sel(latitude=23.0).values).all() and (old.sel(latitude=15.0).values == 1).all()   # kept step: NaN only in the new strip
     R.CFG.update(step_cache=None, now=None)
+
+
+def test_live_map_3d_tiles(tmp_path):
+    """Optional 3D view: 72 small tiles per time, the right layout, values back within one 8-bit step, a missing height filled."""
+    D3 = W.D3_LEVELS; NY, NX = W.NY, W.NX
+    lat = 90 - np.arange(NY)[:, None] + 0 * np.arange(NX)[None, :]; lon = 0 * lat + np.arange(NX)[None, :]
+    F = {}
+    for p in D3:
+        if p == 600: continue                                                    # a height the server did not send
+        F[("UGRD", f"{p} mb")] = (lon / 10.0 + p / 100.0).astype(float); F[("VGRD", f"{p} mb")] = lat / 3.0
+        F[("VVEL", f"{p} mb")] = np.full((NY, NX), -1.0); F[("RH", f"{p} mb")] = np.full((NY, NX), 1000.0 / p * 10)
+    g = lambda k: F.get(k, np.full((NY, NX), np.nan))
+    land = np.zeros((NY, NX), bool); land[:, 70:90] = True
+    assert W.write_3d_tiles(g, np.full((NY, NX), 28.0), land, 0, str(tmp_path)) == 1
+    files = sorted(os.listdir(tmp_path)); assert len(files) == 72
+    n, nz = W.D3_N, len(D3); b = np.frombuffer((tmp_path / "t0_3d_2_2.bin").read_bytes(), np.uint8)   # 30N-0N, 60E-90E
+    assert b.size == (len(W.D3_VARS) * nz + len(W.D3_SFC)) * n * n
+    dec = lambda i, lo, hi: lo + b[i * nz * n * n:(i + 1) * nz * n * n].reshape(nz, n, n) / 254 * (hi - lo)
+    u = dec(0, -80, 80); v = dec(1, -80, 80)
+    assert abs(u[0, 0, 0] - (60 / 10 + 10)) < 0.4 and abs(u[0, 0, -1] - (90 / 10 + 10)) < 0.4      # west to east, 1000 hPa first
+    assert abs(v[0, 0, 0] - 0.0) < 0.4 and abs(v[0, -1, 0] - 10.0) < 0.4                            # south to north (0 N to 30 N)
+    k6 = D3.index(600); assert abs(u[k6, 0, 0] - (6 + 6)) < 0.6                                     # 600 hPa filled between 700 and 500
+    off = len(W.D3_VARS) * nz * n * n; landb = b[off + n * n:off + 2 * n * n].reshape(n, n)
+    assert landb[0, 10:30].min() == 254 and landb[0, 0:10].max() == 0                               # land from 70 E
