@@ -1,1 +1,2 @@
 Earth textures: NASA Blue Marble and Black Marble (public domain), via the three-globe package examples.
+Global elevation (etopo20.png): NOAA ETOPO5-derived 20-minute grid (public domain), as distributed with the matplotlib basemap examples; stored as terrarium-encoded PNG (metres = R*256 + G + B/256 - 32768), north first, 1/3 degree.
