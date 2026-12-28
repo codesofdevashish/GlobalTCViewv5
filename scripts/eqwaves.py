@@ -14,6 +14,7 @@ The total (not symmetric/antisymmetric) anomaly is filtered, as in common real-t
 """
 import datetime as dt
 import os
+import re
 import numpy as np
 import pandas as pd
 
@@ -129,12 +130,14 @@ def _session(sess):
 
 def _band(ds, i0=0, i1=None):
     """(dates or None, (nt, 21, 144)) from an open netCDF dataset of OLR, tropical band only, bad values as NaN."""
-    lat = np.asarray(ds.variables["lat"][:], float); lon = np.asarray(ds.variables["lon"][:], float)
+    V = ds.variables; pick = lambda *ns: next(V[n] for n in ns if n in V)
+    lat = np.asarray(pick("lat", "latitude", "LAT")[:], float); lon = np.asarray(pick("lon", "longitude", "LON")[:], float)
     j = np.where(np.abs(lat) <= 26.5)[0]
-    olr = np.ma.filled(ds.variables["olr"][i0:i1, j.min():j.max() + 1, :].astype(float), np.nan)
+    ov = pick("olr", "OLR", *[n for n, v in V.items() if "longwave" in (getattr(v, "standard_name", "") + getattr(v, "long_name", "")).lower() and v.ndim == 3])
+    olr = np.ma.filled(ov[i0:i1, j.min():j.max() + 1, :].astype(float), np.nan)
     olr[(olr < 50) | (olr > 400)] = np.nan
     tt = None
-    try: tt = _times(ds.variables["time"])[i0:i1]
+    try: tt = _times(pick("time", "TIME"))[i0:i1]
     except Exception: pass
     return tt, regrid(olr, lat[j.min():j.max() + 1], lon)
 
@@ -147,7 +150,7 @@ def _ncss(path, sess, start=None, end=None):
     err = None
     for base in NCSS_BASES:
         try:
-            r = sess.get(f"{base}/{path}", params=q, timeout=900); r.raise_for_status()
+            r = sess.get(f"{base}/{path}", params=q, timeout=180); r.raise_for_status()
             if not r.content.startswith((b"CDF", b"\x89HDF")): raise ValueError("not a netCDF file")
             return netCDF4.Dataset("ncss.nc", memory=r.content)
         except Exception as e:
@@ -160,15 +163,145 @@ def _file(path, sess):
     err = None
     for base in FILE_BASES:
         try:
-            r = sess.get(f"{base}/{path}", timeout=600); r.raise_for_status()
+            r = sess.get(f"{base}/{path}", timeout=180); r.raise_for_status()
             return netCDF4.Dataset("file.nc", memory=r.content)
         except Exception as e:
             err = e
     raise err or RuntimeError("no file server")
 
 
+_PSL_DOWN = False
+
+
+def _down(e):
+    """A server-side failure (5xx, time-out) means the PSL server is struggling: stop asking it in this run."""
+    global _PSL_DOWN
+    t = f"{type(e).__name__} {e}"
+    if any(k in t for k in ("504", "503", "502", "500 ", "Timeout", "timed out", "DAP server error")): _PSL_DOWN = True
+    return _PSL_DOWN
+
+
 def _note(what, e):
-    print(f"::warning::equatorial waves: {what} unavailable ({type(e).__name__}: {str(e)[:160]})")
+    print(f"  equatorial waves: {what} unavailable ({type(e).__name__}: {str(e)[:160]})")   # the run's summary warning comes only if all sources fail
+
+
+# ---- NOAA's daily OLR Climate Data Record (1 degree, 1979 to two days ago) as whole files from NCEI or its AWS copy.
+# The first choice: plain HTTPS downloads from two big public stores, no THREDDS server in between.
+# One file per year ("final") plus a "preliminary" file for the newest days; the newest version found is used.
+CDR_S3 = ["noaa-cdr-outgoing-longwave-radiation-daily-pds"]
+CDR_DIRS = ["https://www.ncei.noaa.gov/data/outgoing-longwave-radiation-daily/access/"]
+CDR_NAME = re.compile(r"(?i)olr-daily_v(\d+)r(\d+)(-preliminary)?_s?(\d{8})_e?(\d{8})\.nc$")
+CLIM_YEARS = (1991, 2020)                            # the WMO normal period, as NOAA PSL's own climatology
+_CDR = None
+
+
+def cdr_files(sess):
+    """Every OLR-daily CDR file the public stores list: [{url, ver, pre, s, e}], newest version first."""
+    global _CDR
+    if _CDR is not None: return _CDR
+    import xml.etree.ElementTree as ET
+    from urllib.parse import quote, urljoin
+    found = {}
+    def add(url, name):
+        m = CDR_NAME.search(name)
+        if m and name not in found:
+            found[name] = dict(url=url, name=name, ver=(int(m[1]), int(m[2])), pre=bool(m[3]), s=pd.Timestamp(m[4]), e=pd.Timestamp(m[5]))
+    for b in CDR_S3:
+        try:
+            token = None
+            for _ in range(50):
+                q = {"list-type": "2", "max-keys": "1000"}
+                if token: q["continuation-token"] = token
+                r = sess.get(f"https://{b}.s3.amazonaws.com/", params=q, timeout=60); r.raise_for_status()
+                root = ET.fromstring(r.content); ns = root.tag.split("}")[0] + "}" if root.tag.startswith("{") else ""
+                for k in root.iter(f"{ns}Key"): add(f"https://{b}.s3.amazonaws.com/{quote(k.text)}", k.text.rsplit("/", 1)[-1])
+                if (root.findtext(f"{ns}IsTruncated") or "").lower() != "true": break
+                token = root.findtext(f"{ns}NextContinuationToken")
+        except Exception as e:
+            _note(f"OLR record list from s3://{b}", e)
+    for d in CDR_DIRS:
+        try:
+            r = sess.get(d, timeout=60); r.raise_for_status()
+            for h in re.findall(r'href="([^"]+\.nc)"', r.text, flags=re.I): add(urljoin(d, h), h.rsplit("/", 1)[-1])
+        except Exception as e:
+            _note(f"OLR record list from {d}", e)
+    _CDR = sorted(found.values(), key=lambda f: (f["ver"], not f["pre"], f["s"]), reverse=True)
+    if _CDR: print(f"  equatorial waves: {len(_CDR)} OLR record files listed, newest version v{_CDR[0]['ver'][0]:02d}r{_CDR[0]['ver'][1]:02d}")
+    return _CDR
+
+
+def _cdr_read(f, sess, start=None):
+    """Download one record file to the cache folder, read the tropical band (days from `start`), delete the file."""
+    import netCDF4
+    os.makedirs(CACHE, exist_ok=True); tmp = os.path.join(CACHE, "_download.nc")
+    with sess.get(f["url"], stream=True, timeout=300) as r:
+        r.raise_for_status()
+        with open(tmp, "wb") as o:
+            for chunk in r.iter_content(1 << 20): o.write(chunk)
+    try:
+        ds = netCDF4.Dataset(tmp); tt, a = _band(ds); ds.close()
+    finally:
+        try: os.remove(tmp)
+        except OSError: pass
+    if tt is None: tt = pd.date_range(f["s"], periods=a.shape[0])
+    tt = pd.DatetimeIndex(tt).normalize()
+    if start is not None: k = tt >= start; tt, a = tt[k], a[k]
+    return tt, a
+
+
+def _cdr_version(files, need):
+    """The newest version whose files satisfy need(list of that version's files)."""
+    for v in sorted({f["ver"] for f in files}, reverse=True):
+        fv = [f for f in files if f["ver"] == v]
+        if need(fv): return fv
+    return None
+
+
+def cdr_observed(first, today, sess):
+    """(dates, (nt, 21, 144)) from the record for first..today, or None."""
+    files = cdr_files(sess)
+    fv = _cdr_version(files, lambda fv: any(f["e"] >= today - pd.Timedelta(days=20) for f in fv))
+    if not fv: return None
+    use, covered = [], set()
+    for f in sorted(fv, key=lambda f: (f["pre"], f["s"])):          # final years first, the preliminary file for what they lack
+        if f["e"] < first or f["s"] > today: continue
+        days = set(pd.date_range(max(f["s"], first), min(f["e"], today)))
+        if days - covered: use.append(f); covered |= days
+    if not use: return [], None                                     # nothing newer than what is cached
+    out = {}
+    for f in use:
+        tt, a = _cdr_read(f, sess, first)
+        for d, x in zip(tt, a): out[d] = x
+        print(f"  equatorial waves: {f['name']} read, {len(tt)} days")
+    if not out: return None
+    ds_ = sorted(out); return list(ds_), np.stack([out[d] for d in ds_])
+
+
+def _harmonics(c, n=3):
+    """Keep the annual mean and the first n annual harmonics of a (365, ny, nx) climatology (smooths day-to-day noise)."""
+    F = np.fft.rfft(np.nan_to_num(c, nan=np.nanmean(c)), axis=0); F[n + 1:] = 0
+    return np.fft.irfft(F, n=c.shape[0], axis=0)
+
+
+def cdr_climatology(sess):
+    """Daily 1991-2020 average (365, 21, 144) built from the record's yearly files, or None."""
+    y0, y1 = CLIM_YEARS
+    files = cdr_files(sess)
+    yearly = lambda fv: {f["s"].year: f for f in fv if not f["pre"] and f["s"].month == 1 and f["s"].day == 1 and f["e"].year == f["s"].year and y0 <= f["s"].year <= y1}
+    fv = _cdr_version(files, lambda fv: len(yearly(fv)) >= 0.8 * (y1 - y0 + 1))
+    if not fv: return None
+    Y = yearly(fv); tot = np.zeros((365, NYB, NXB)); cnt = np.zeros((365, NYB, NXB))
+    for y in sorted(Y):
+        try: tt, a = _cdr_read(Y[y], sess)
+        except Exception as e: _note(f"OLR record {Y[y]['name']}", e); continue
+        doy = np.array([d.dayofyear - 1 - (1 if d.is_leap_year and d.dayofyear > 59 else 0) for d in tt])
+        keep = ~np.array([d.month == 2 and d.day == 29 for d in tt])
+        for k, x in zip(doy[keep], a[keep]):
+            ok = np.isfinite(x); tot[k][ok] += x[ok]; cnt[k][ok] += 1
+        print(f"  equatorial waves: climatology year {y} added")
+    if cnt.min(axis=0).mean() < 10: return None                      # too few years arrived
+    with np.errstate(invalid="ignore", divide="ignore"): c = tot / cnt
+    return _harmonics(c)
 
 
 def climatology(sess=None):
@@ -181,7 +314,12 @@ def climatology(sess=None):
     except Exception:
         pass
     _ca_for_netcdf(); sess = _session(sess); c = None
-    for path in LTM_PATHS:
+    try:
+        c = cdr_climatology(sess)
+        if c is not None: print(f"  equatorial waves: climatology {CLIM_YEARS[0]}-{CLIM_YEARS[1]} built from NOAA's daily OLR record")
+    except Exception as e:
+        c = None; _note("climatology from the OLR record", e)
+    for path in ([] if c is not None else LTM_PATHS):
         for how in ("opendap", "subset", "file"):
             try:
                 ds = netCDF4.Dataset(f"{PSL}/{path}") if how == "opendap" else _ncss(path, sess) if how == "subset" else _file(path, sess)
@@ -190,7 +328,8 @@ def climatology(sess=None):
                 print(f"  equatorial waves: climatology from {path} ({how})"); break
             except Exception as e:
                 c = None; _note(f"climatology {path} ({how})", e)
-        if c is not None: break
+                if _down(e): break
+        if c is not None or (c is None and _PSL_DOWN): break
     if c is not None:
         try: os.makedirs(CACHE, exist_ok=True); np.save(cp, c.astype("float32"))
         except Exception: pass
@@ -225,7 +364,14 @@ def observed(start, sess=None):
     today = pd.Timestamp.now("UTC").tz_localize(None).normalize()
     got, how_used = None, None
     if first <= today:
+        try:
+            r = cdr_observed(first, today, sess)
+            if r is not None: got, how_used = r, "NOAA's daily OLR record"
+        except Exception as e:
+            _note("observed OLR from the record", e)
+    if first <= today and got is None:
         for path in OBS_PATHS:
+            if _PSL_DOWN: break
             for how in ("opendap", "subset"):
                 try:
                     if how == "opendap":
@@ -237,6 +383,7 @@ def observed(start, sess=None):
                     got = (list(t2), a); how_used = f"{path} ({how})"; break
                 except Exception as e:
                     _note(f"observed OLR {path} ({how})", e)
+                    if _down(e): break
             if got is not None: break
     if got and got[1] is not None:
         for d, a in zip(got[0], got[1]): have[pd.Timestamp(d).normalize()] = a
