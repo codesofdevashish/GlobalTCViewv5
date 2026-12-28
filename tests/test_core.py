@@ -242,7 +242,7 @@ def test_olr_fallback_and_cache(tmp_path, monkeypatch):
     pytest = __import__("pytest"); netCDF4 = pytest.importorskip("netCDF4")
     import pandas as pd, eqwaves as EQ
     monkeypatch.setattr(EQ, "CACHE", str(tmp_path / "olr")); monkeypatch.setattr(EQ, "PSL", str(tmp_path / "no-opendap"))
-    monkeypatch.setattr(EQ, "_ca_for_netcdf", lambda: None)
+    monkeypatch.setattr(EQ, "_ca_for_netcdf", lambda: None); monkeypatch.setattr(EQ, "cdr_files", lambda sess: [])   # the record is tested below
     def nc(nt, t0, units):                                         # a small 2.5-degree OLR file, as the subset service returns it
         ds = netCDF4.Dataset("m.nc", "w", format="NETCDF3_CLASSIC", memory=1)
         ds.createDimension("time", nt); ds.createDimension("lat", 21); ds.createDimension("lon", 144)
@@ -266,3 +266,46 @@ def test_olr_fallback_and_cache(tmp_path, monkeypatch):
     d, a = EQ.observed(start, Sess()); assert len(d) == 31 and a.shape[1:] == (EQ.NYB, EQ.NXB)
     before = len(asked); d2, _ = EQ.observed(start, Sess())
     assert len(d2) == 31 and all(p.get("time_start", "")[:10] > str(start.date()) for _, p in asked[before:])   # only new days asked
+
+
+def test_olr_record_first(tmp_path, monkeypatch):
+    """Equatorial waves: NOAA's daily OLR record (yearly files listed on AWS S3) gives the 1991-2020 climatology and the
+    newest days; PSL is not needed."""
+    pytest = __import__("pytest"); netCDF4 = pytest.importorskip("netCDF4")
+    import pandas as pd, eqwaves as EQ
+    monkeypatch.setattr(EQ, "CACHE", str(tmp_path / "olr")); monkeypatch.setattr(EQ, "PSL", str(tmp_path / "no-opendap"))
+    monkeypatch.setattr(EQ, "_ca_for_netcdf", lambda: None); monkeypatch.setattr(EQ, "_CDR", None); monkeypatch.setattr(EQ, "CDR_DIRS", [])
+    today = pd.Timestamp.now("UTC").tz_localize(None).normalize()
+    def nc(s, e):                                                  # a 1-degree record file, latitude south to north
+        n = (e - s).days + 1; ds = netCDF4.Dataset("m.nc", "w", format="NETCDF3_CLASSIC", memory=1)
+        ds.createDimension("time", n); ds.createDimension("lat", 180); ds.createDimension("lon", 360)
+        t = ds.createVariable("time", "f8", ("time",)); t.units = "days since 1970-01-01"; t[:] = np.arange(n) + (s - pd.Timestamp("1970-01-01")).days
+        ds.createVariable("lat", "f4", ("lat",))[:] = np.arange(-89.5, 90, 1.0); ds.createVariable("lon", "f4", ("lon",))[:] = np.arange(0.5, 360, 1.0)
+        doy = np.array([d.dayofyear for d in pd.date_range(s, e)])
+        ds.createVariable("olr", "f4", ("time", "lat", "lon"))[:] = (240 + 20 * np.sin(2 * np.pi * doy / 365.25))[:, None, None] * np.ones((1, 180, 360))
+        return bytes(ds.close())
+    keys = [f"data/olr-daily_v01r02_{y}0101_{y}1231.nc" for y in range(1991, 2021)] + [f"data/olr-daily_v01r02_{y}0101_{y}1231.nc" for y in range(today.year - 2, today.year)]
+    pre_e = today - pd.Timedelta(days=2); keys.append(f"data/olr-daily_v01r02-preliminary_{today.year}0101_{pre_e:%Y%m%d}.nc")
+    xml = ('<?xml version="1.0"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><IsTruncated>false</IsTruncated>'
+           + "".join(f"<Contents><Key>{k}</Key></Contents>" for k in keys) + "</ListBucketResult>").encode()
+    asked = []
+    class R:
+        def __init__(self, b): self.content = b; self.text = b.decode("latin1")
+        def raise_for_status(self): pass
+        def iter_content(self, n): yield self.content
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    class Sess:
+        def get(self, url, params=None, timeout=None, stream=False):
+            asked.append(url)
+            if url.endswith(".amazonaws.com/"): return R(xml)
+            name = url.rsplit("/", 1)[-1]; m = EQ.CDR_NAME.search(name); s, e = pd.Timestamp(m[4]), pd.Timestamp(m[5])
+            if s.year == today.year and m[3] is None: raise AssertionError("no such file")
+            return R(nc(s, e))
+    c = EQ.climatology(Sess())
+    assert c.shape == (365, EQ.NYB, EQ.NXB) and abs(c[0].mean() - 240 - 20 * np.sin(2 * np.pi / 365.25)) < 1.5
+    assert not any("psl.noaa.gov" in u for u in asked)
+    start = today - pd.Timedelta(days=EQ.HISTORY_DAYS)
+    d, a = EQ.observed(start, Sess())
+    assert d[-1] == pre_e and a.shape[1:] == (EQ.NYB, EQ.NXB) and len(d) >= EQ.HISTORY_DAYS - 3
+    assert not any("psl.noaa.gov" in u for u in asked)
