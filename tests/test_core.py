@@ -220,3 +220,49 @@ def test_terrain_tiles_layout(tmp_path):
     assert (t[0, 0], t[-1, 0], t[0, -1]) == (90, 300 + 90, 120)                       # south row first, west column first
     t2 = np.frombuffer(out["e_2_6.bin"], "<i2").reshape(TR.N, TR.N)                   # 180-210 E, across the date line
     assert (t2[0, 0], t2[0, -1]) == (180, 210)
+
+
+def test_equatorial_wave_hovmoller(tmp_path):
+    """Learn page plot: 10S-10N mean of each filtered wave, last 90 days + forecast, int8 steps of 0.5 W m-2."""
+    import json, pandas as pd, eqwaves as EQ
+    today = pd.Timestamp("2026-12-20"); dates = pd.date_range(today - pd.Timedelta(days=400), today + pd.Timedelta(days=5))
+    F = {n: np.zeros((len(dates), EQ.NYB, EQ.NXB)) for n in EQ.NAMES}
+    F["mjo"][:, np.abs(EQ.LAT) <= 10, 36] = -20.0; F["mjo"][:, np.abs(EQ.LAT) > 10, :] = 99.0   # outside the band must not count
+    src = np.where(dates > today, 3, 1)
+    h = EQ.hovmoller(dates, F, src, today)
+    assert len(h["dates"]) == 96 and h["dates"][-1] == "2026-12-25" and h["src"][-1] == 3 and len(h["lon"]) == 144
+    assert h["fields"]["mjo"][0][36] == -40 and h["fields"]["mjo"][0][0] == 0                   # -20 W m-2 at 90 E, in 0.5 steps
+    r = EQ.Result(dates, F, src, h); p = tmp_path / "hov.json"
+    assert EQ.write_hovmoller(r, str(p)) and json.loads(p.read_text())["band"] == 10.0
+
+
+def test_olr_fallback_and_cache(tmp_path, monkeypatch):
+    """Equatorial waves: when OPeNDAP fails, the subset service (plain HTTPS) still brings the climatology and the
+    observed days; both are cached, and a second run asks only for days it does not have."""
+    pytest = __import__("pytest"); netCDF4 = pytest.importorskip("netCDF4")
+    import pandas as pd, eqwaves as EQ
+    monkeypatch.setattr(EQ, "CACHE", str(tmp_path / "olr")); monkeypatch.setattr(EQ, "PSL", str(tmp_path / "no-opendap"))
+    monkeypatch.setattr(EQ, "_ca_for_netcdf", lambda: None)
+    def nc(nt, t0, units):                                         # a small 2.5-degree OLR file, as the subset service returns it
+        ds = netCDF4.Dataset("m.nc", "w", format="NETCDF3_CLASSIC", memory=1)
+        ds.createDimension("time", nt); ds.createDimension("lat", 21); ds.createDimension("lon", 144)
+        t = ds.createVariable("time", "f8", ("time",)); t.units = units; t[:] = np.arange(nt) + t0
+        ds.createVariable("lat", "f4", ("lat",))[:] = np.arange(25, -25.1, -2.5); ds.createVariable("lon", "f4", ("lon",))[:] = np.arange(0, 360, 2.5)
+        ds.createVariable("olr", "f4", ("time", "lat", "lon"))[:] = 240.0
+        return bytes(ds.close())
+    asked = []
+    class R:
+        def __init__(self, b): self.content = b
+        def raise_for_status(self): pass
+    class Sess:
+        def get(self, url, params=None, timeout=None):
+            asked.append((url, dict(params or {})))
+            if "ltm" in url: return R(nc(365, 0, "days since 0001-01-01"))
+            s = pd.Timestamp(params["time_start"][:10]); e = pd.Timestamp(params["time_end"][:10]); n = (e - s).days + 1
+            return R(nc(n, (s - pd.Timestamp("1800-01-01")).days, "days since 1800-01-01"))
+    c = EQ.climatology(Sess()); assert c.shape == (365, EQ.NYB, EQ.NXB) and np.nanmean(c) == 240.0
+    n_clim = len(asked); assert EQ.climatology(Sess()) is not None and len(asked) == n_clim          # cached: no second request
+    start = pd.Timestamp.now("UTC").tz_localize(None).normalize() - pd.Timedelta(days=30)
+    d, a = EQ.observed(start, Sess()); assert len(d) == 31 and a.shape[1:] == (EQ.NYB, EQ.NXB)
+    before = len(asked); d2, _ = EQ.observed(start, Sess())
+    assert len(d2) == 31 and all(p.get("time_start", "")[:10] > str(start.date()) for _, p in asked[before:])   # only new days asked
