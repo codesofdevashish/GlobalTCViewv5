@@ -98,39 +98,156 @@ def _times(var):
     return pd.to_datetime([str(x)[:10] for x in netCDF4.num2date(var[:], var.units, getattr(var, "calendar", "standard"))])
 
 
-def observed(start):
-    """(dates, olr (nt, 21, 144)) from the most recent of the PSL daily OLR datasets, or (None, None)."""
-    import netCDF4
-    best = None
-    for url in OBS_SOURCES:
-        try:
-            ds = netCDF4.Dataset(url); tt = _times(ds.variables["time"])
-            if best is None or tt[-1] > best[1][-1]: best = (url, tt)
-            ds.close()
-        except Exception as e:
-            print(f"  equatorial waves: {url.rsplit('/', 1)[-1]} unavailable ({type(e).__name__}: {e})")
-    if best is None: return None, None
-    url, tt = best
-    i0 = int(np.searchsorted(tt, start))
-    ds = netCDF4.Dataset(url); lat = ds.variables["lat"][:]; lon = ds.variables["lon"][:]
+# OLR reaches us three ways, tried in turn, so one blocked route does not stop the waves:
+#  1. OPeNDAP (netCDF4 opens the remote file and reads only the tropical band),
+#  2. the THREDDS subset service over plain HTTPS (returns a small netCDF file of the band and the days asked for),
+#  3. a plain file download (only the small climatology files).
+# What arrives is cached in CACHE: the climatology once and for all, observed days so that later runs fetch only new days.
+OBS_PATHS = ["olr_cdr_day/olr.day.mean.v2.nc", "cpc_blended_olr-2.5deg/olr.cbo-2.5deg.day.mean.nc", "interp_OLR/olr.day.mean.nc"]
+LTM_PATHS = ["olr_cdr_day/olr.day.ltm.v2.1991-2020.nc", "interp_OLR/olr.day.ltm.1991-2020.nc", "interp_OLR/olr.day.ltm.nc"]
+NCSS_BASES = ["https://psl.noaa.gov/thredds/ncss/grid/Datasets", "https://psl.noaa.gov/thredds/ncss/Datasets"]
+FILE_BASES = ["https://downloads.psl.noaa.gov/Datasets", "https://psl.noaa.gov/thredds/fileServer/Datasets"]
+
+
+def _ca_for_netcdf():
+    """netCDF-C (used by netCDF4 for OPeNDAP) may not find the system certificates on CI runners: point it at certifi's."""
+    try:
+        import certifi
+        home = os.path.expanduser("~"); text = f"HTTP.SSL.CAINFO={certifi.where()}\nHTTP.SSL.VALIDATE=1\n"
+        for f in (".ncrc", ".dodsrc"):
+            p = os.path.join(home, f)
+            if not os.path.exists(p): open(p, "w").write(text)
+    except Exception:
+        pass
+
+
+def _session(sess):
+    if sess is not None: return sess
+    import requests
+    s = requests.Session(); s.headers["User-Agent"] = "tc3d-site/1.0 (equatorial waves)"; return s
+
+
+def _band(ds, i0=0, i1=None):
+    """(dates or None, (nt, 21, 144)) from an open netCDF dataset of OLR, tropical band only, bad values as NaN."""
+    lat = np.asarray(ds.variables["lat"][:], float); lon = np.asarray(ds.variables["lon"][:], float)
     j = np.where(np.abs(lat) <= 26.5)[0]
-    olr = np.ma.filled(ds.variables["olr"][i0:, j.min():j.max() + 1, :].astype(float), np.nan); ds.close()
+    olr = np.ma.filled(ds.variables["olr"][i0:i1, j.min():j.max() + 1, :].astype(float), np.nan)
     olr[(olr < 50) | (olr > 400)] = np.nan
-    print(f"  equatorial waves: observed OLR from {url.rsplit('/', 1)[-1]}, {tt[i0].date()} to {tt[-1].date()}")
-    return tt[i0:], regrid(olr, lat[j.min():j.max() + 1], lon)
+    tt = None
+    try: tt = _times(ds.variables["time"])[i0:i1]
+    except Exception: pass
+    return tt, regrid(olr, lat[j.min():j.max() + 1], lon)
 
 
-def climatology():
+def _ncss(path, sess, start=None, end=None):
+    """The band (and days) from the THREDDS subset service: a netCDF file over plain HTTPS."""
     import netCDF4
-    for url in LTM_SOURCES:
+    q = {"var": "olr", "north": 26.5, "south": -26.5, "west": 0.0, "east": 360.0, "accept": "netcdf"}
+    if start is not None: q.update(time_start=f"{pd.Timestamp(start):%Y-%m-%d}T00:00:00Z", time_end=f"{pd.Timestamp(end):%Y-%m-%d}T23:59:59Z")
+    err = None
+    for base in NCSS_BASES:
         try:
-            ds = netCDF4.Dataset(url); lat = ds.variables["lat"][:]; lon = ds.variables["lon"][:]
-            j = np.where(np.abs(lat) <= 26.5)[0]
-            c = np.ma.filled(ds.variables["olr"][:, j.min():j.max() + 1, :].astype(float), np.nan); ds.close()
-            return regrid(c, lat[j.min():j.max() + 1], lon)                  # (365 or 366, 21, 144)
+            r = sess.get(f"{base}/{path}", params=q, timeout=900); r.raise_for_status()
+            if not r.content.startswith((b"CDF", b"\x89HDF")): raise ValueError("not a netCDF file")
+            return netCDF4.Dataset("ncss.nc", memory=r.content)
         except Exception as e:
-            print(f"  equatorial waves: climatology {url.rsplit('/', 1)[-1]} unavailable ({type(e).__name__}: {e})")
-    return None
+            err = e
+    raise err or RuntimeError("no subset service")
+
+
+def _file(path, sess):
+    import netCDF4
+    err = None
+    for base in FILE_BASES:
+        try:
+            r = sess.get(f"{base}/{path}", timeout=600); r.raise_for_status()
+            return netCDF4.Dataset("file.nc", memory=r.content)
+        except Exception as e:
+            err = e
+    raise err or RuntimeError("no file server")
+
+
+def _note(what, e):
+    print(f"::warning::equatorial waves: {what} unavailable ({type(e).__name__}: {str(e)[:160]})")
+
+
+def climatology(sess=None):
+    """NOAA 1991-2020 daily OLR climatology on the 2.5 degree band, (365 or 366, 21, 144); cached for good once it arrives."""
+    import netCDF4
+    cp = os.path.join(CACHE, "olr_climatology_band.npy")
+    try:
+        c = np.load(cp)
+        if c.ndim == 3 and c.shape[1:] == (NYB, NXB) and c.shape[0] >= 365: return c
+    except Exception:
+        pass
+    _ca_for_netcdf(); sess = _session(sess); c = None
+    for path in LTM_PATHS:
+        for how in ("opendap", "subset", "file"):
+            try:
+                ds = netCDF4.Dataset(f"{PSL}/{path}") if how == "opendap" else _ncss(path, sess) if how == "subset" else _file(path, sess)
+                _, c = _band(ds); ds.close()
+                if c.shape[0] < 365: raise ValueError(f"{c.shape[0]} days")
+                print(f"  equatorial waves: climatology from {path} ({how})"); break
+            except Exception as e:
+                c = None; _note(f"climatology {path} ({how})", e)
+        if c is not None: break
+    if c is not None:
+        try: os.makedirs(CACHE, exist_ok=True); np.save(cp, c.astype("float32"))
+        except Exception: pass
+    return c
+
+
+def _load_obs():
+    try:
+        z = np.load(os.path.join(CACHE, "olr_observed_days.npz"))
+        return {pd.Timestamp(str(d)): a for d, a in zip(z["dates"], z["data"])}
+    except Exception:
+        return {}
+
+
+def _save_obs(c, start):
+    try:
+        keep = [d for d in sorted(c) if d >= start - pd.Timedelta(days=5)]
+        os.makedirs(CACHE, exist_ok=True)
+        np.savez_compressed(os.path.join(CACHE, "olr_observed_days.npz"), dates=np.array([str(d.date()) for d in keep]),
+                            data=np.stack([c[d] for d in keep]).astype("float32"))
+    except Exception as e:
+        print(f"  equatorial waves: observed days not cached ({e})")
+
+
+def observed(start, sess=None):
+    """(dates, olr (nt, 21, 144)) of observed daily OLR from `start` to the latest day available, or (None, None).
+    Days already cached are not fetched again."""
+    import netCDF4
+    _ca_for_netcdf(); sess = _session(sess)
+    have = {d: a for d, a in _load_obs().items() if d >= start and np.isfinite(a).mean() > 0.9}
+    first = max(start, max(have) + pd.Timedelta(days=1)) if have else start
+    today = pd.Timestamp.now("UTC").tz_localize(None).normalize()
+    got, how_used = None, None
+    if first <= today:
+        for path in OBS_PATHS:
+            for how in ("opendap", "subset"):
+                try:
+                    if how == "opendap":
+                        ds = netCDF4.Dataset(f"{PSL}/{path}"); tt = _times(ds.variables["time"]); i0 = int(np.searchsorted(tt, first))
+                        if i0 >= len(tt): ds.close(); got = ([], None); how_used = how; break
+                        t2, a = _band(ds, i0); ds.close(); t2 = tt[i0:]
+                    else:
+                        ds = _ncss(path, sess, first, today); t2, a = _band(ds); ds.close()
+                    got = (list(t2), a); how_used = f"{path} ({how})"; break
+                except Exception as e:
+                    _note(f"observed OLR {path} ({how})", e)
+            if got is not None: break
+    if got and got[1] is not None:
+        for d, a in zip(got[0], got[1]): have[pd.Timestamp(d).normalize()] = a
+        print(f"  equatorial waves: observed OLR from {how_used}, {len(got[0])} new days")
+        _save_obs(have, start)
+    elif got is None and not have:
+        return None, None
+    ds_ = sorted(d for d in have if d >= start)
+    if not ds_: return None, None
+    print(f"  equatorial waves: observed OLR {ds_[0].date()} to {ds_[-1].date()} ({len(ds_)} days)")
+    return pd.DatetimeIndex(ds_), np.stack([have[d] for d in ds_])
 
 
 def _band_from_global(a):                           # 1-degree global (181, 360, lat 90..-90) -> 2.5-degree band
@@ -173,8 +290,8 @@ def _save_cache(c):
 
 
 class Result:
-    def __init__(self, dates, fields, src):
-        self.dates, self.fields, self.src = dates, fields, src
+    def __init__(self, dates, fields, src, hov=None):
+        self.dates, self.fields, self.src, self.hov = dates, fields, src, hov
 
     def at(self, valid):
         """{name: (181, 360) W m-2, NaN outside 25S-25N} for the calendar day of `valid`, or None."""
@@ -192,15 +309,34 @@ class Result:
         return out
 
 
+def hovmoller(dates, F, src, today, days=90, band=10.0, step=0.5):
+    """Time-longitude summary for the Learn page: each wave's filtered OLR averaged over band S to band N,
+    for the last `days` days and the forecast days after them. Values in steps of `step` W m-2 (int8)."""
+    rows = np.abs(LAT) <= band; k = dates >= today - pd.Timedelta(days=days)
+    out = dict(dates=[str(d.date()) for d in dates[k]], lon=LON.tolist(), band=band, step=step,
+               src=[int(x) for x in src[k]], today=str(today.date()), fields={})
+    for n in NAMES:
+        h = F[n][k][:, rows, :].mean(axis=1)                                 # (days, 144)
+        out["fields"][n] = np.clip(np.round(h / step), -127, 127).astype(int).tolist()
+    return out
+
+
+def write_hovmoller(res, path):
+    import json
+    if res is None or not res.hov: return False
+    with open(path, "w") as f: json.dump(res.hov, f, separators=(",", ":"))
+    return True
+
+
 def compute(cycle, sess):
     """Build the wave fields for the days around a GFS cycle. Returns a Result, or None."""
     global LAST
     cycle = pd.Timestamp(cycle); today = cycle.normalize()
     start = today - pd.Timedelta(days=HISTORY_DAYS)
-    clim = climatology()
+    clim = climatology(sess)
     if clim is None:
         print("::warning::equatorial waves: no OLR climatology available"); return None
-    od, oa = observed(start)
+    od, oa = observed(start, sess)
     obs = {d: oa[i] for i, d in enumerate(od)} if od is not None else {}
     cache = _load_cache(); added = 0
     last_obs = max(obs) if obs else start - pd.Timedelta(days=1)
@@ -231,7 +367,7 @@ def compute(cycle, sess):
     anom = np.nan_to_num(anom)
     F = wk_filter(anom)
     keep = dates >= today - pd.Timedelta(days=3)
-    LAST = Result(dates[keep], {n: F[n][keep] for n in NAMES}, src[keep])
+    LAST = Result(dates[keep], {n: F[n][keep] for n in NAMES}, src[keep], hovmoller(dates, F, src, today))
     print(f"  equatorial waves: filtered {len(dates)} days ({int((src == 1).sum())} observed, {int((src == 2).sum())} GFS analysis days, "
           f"{int((src == 3).sum())} GFS forecast days)")
     return LAST

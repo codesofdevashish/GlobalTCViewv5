@@ -351,6 +351,9 @@ def build(public, latest=None, sess=None):
     try:
         import eqwaves as EQ
         EQW = EQ.compute(cyc0, sess)                                            # MJO, Kelvin, equatorial Rossby and MRG waves (filtered OLR)
+        hp = os.path.join(out, "eqwaves_hov.json")
+        if EQ.write_hovmoller(EQW, hp): print("  equatorial waves: time-longitude summary written for the Learn page")
+        elif os.path.exists(hp): os.remove(hp)                                   # never show an old summary as current
     except Exception as e:
         EQW = None; print(f"::warning::equatorial waves skipped ({type(e).__name__}: {e})")
     try:
@@ -388,6 +391,6 @@ def build(public, latest=None, sess=None):
                         times=[k for k in range(len(times)) if os.path.exists(os.path.join(out, f"t{k}_3d_0_0.bin"))]))
     json.dump(meta, open(os.path.join(out, "meta.json"), "w"))
     for f in os.listdir(out):                                                   # remove files from the older format
-        if f.endswith(".json") and f != "meta.json": os.remove(os.path.join(out, f))
+        if f.endswith(".json") and f not in ("meta.json", "eqwaves_hov.json"): os.remove(os.path.join(out, f))
         elif "_3d_" in f and int(f[1:f.index("_")]) >= len(times): os.remove(os.path.join(out, f))   # tiles left from a longer run
     return meta
