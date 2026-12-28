@@ -230,7 +230,7 @@
         if (window.Wx3D) wx3 = window.Wx3D.create($("#wx3d"), wx, { onPick: info, onStorm: (k) => stormPanel(k),
           deepZoom: () => deepOn() && !(window.CloseUp && window.CloseUp.open_) && !(window.Live3D && window.Live3D.open_),
           onDeepZoom: ([lat, lon]) => openCloseUp({ lat, lon }) });
-        if (wx3) { await wx3.set("level", meta.levels[+sl.value]); } else { MODE = "2d"; $(".viewseg").hidden = true; $("#stack-row").hidden = true; }
+        if (wx3) { await wx3.set("level", meta.levels[+sl.value]); if (wx3.setTerrain && $("#ly-terrain")) wx3.setTerrain($("#ly-terrain").checked); } else { MODE = "2d"; $(".viewseg").hidden = true; $("#stack-row").hidden = true; }
       } catch (e) { $("#wx-time").textContent = t("map.notyet"); MODE = "2d"; }
       both((m) => m.setStorms(stormList())); if (CLIMO && CLIMO.climate) wx.setClimate(CLIMO.climate);
       const top = ACTIVE.slice().sort((a, b) => b.vmax_kt - a.vmax_kt)[0];          // open on the strongest storm, or the Indian Ocean
@@ -350,7 +350,9 @@
   let GFS_META = null;
   const loadScript = (name) => new Promise((ok, no) => { const me = (document.querySelector('script[src*="shell.js"]') || {}).src || "";
     const s = document.createElement("script"); s.src = name + (me.includes("?") ? me.slice(me.indexOf("?")) : ""); s.onload = ok; s.onerror = no; document.head.append(s); });
-  const deepOn = () => { try { return localStorage.getItem("tc-deep3d") !== "0"; } catch (e) { return true; } };
+  const deepOn = () => { try { return localStorage.getItem("tc-deep3d") === "1"; } catch (e) { return false; } };   // off unless chosen: the globe has its own terrain now
+  { const c = $("#ly-terrain"); if (c) { try { c.checked = localStorage.getItem("tc-terrain") !== "0"; } catch (e) { /* ignore */ }
+    c.addEventListener("change", () => { try { localStorage.setItem("tc-terrain", c.checked ? "1" : "0"); } catch (e) { /* ignore */ } if (wx3 && wx3.setTerrain) wx3.setTerrain(c.checked); }); } }
   { const c = $("#ly-deep"); if (c) { c.checked = deepOn(); c.addEventListener("change", () => { try { localStorage.setItem("tc-deep3d", c.checked ? "1" : "0"); } catch (e) { /* ignore */ } }); } }
   async function open3D(opt = {}) {
     await initMap(); if (!wx || !GFS_META) return;
@@ -576,6 +578,74 @@
       ${lab(140, 197, "moist air spirals in")}${lab(560, 12, "outflow aloft")}</svg>`;
   }
 
+  // ---- equatorial waves: what each one looks like (schematic) and the last 90 days of each (time-longitude plot)
+  function waveFigures() {
+    const el = $("#fig-waves"); if (!el) return;
+    const lab = (x, y, t, a = "middle", c = "var(--ink-2)", w = 400) => `<text x="${x}" y="${y}" text-anchor="${a}" fill="${c}" font-weight="${w}">${t}</text>`;
+    const wet = (x, y, rx, ry) => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="#2f7fd0" fill-opacity=".55"/>`;
+    const dry = (x, y, rx, ry) => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="#c98a4b" fill-opacity=".45"/>`;
+    const arr = (x1, y1, x2, y2, c = "var(--ink)", w = 2) => `<path d="M${x1},${y1} L${x2},${y2}" stroke="${c}" stroke-width="${w}" marker-end="url(#${c === "#e0662d" ? "ahwo" : "ahw"})"/>`;
+    const gyre = (x, y, r, cw) => `<path d="M${x + r},${y} A${r},${r} 0 1 ${cw ? 1 : 0} ${x - r * 0.7},${y + (cw ? r * 0.7 : -r * 0.7)}" fill="none" stroke="var(--ink)" stroke-width="1.6" marker-end="url(#ahw)"/>`;
+    const panel = (ox, oy, title, body, move, note) => `<g transform="translate(${ox},${oy})">
+      <rect x="0" y="0" width="340" height="190" rx="8" fill="none" stroke="var(--line)"/>
+      ${lab(12, 22, title, "start", "var(--ink)", 700)}
+      <path d="M12,105 L328,105" stroke="var(--ink-2)" stroke-dasharray="5 4"/>${lab(326, 100, "equator", "end")}
+      ${body}
+      ${move > 0 ? arr(220, 172, 318, 172, "#e0662d", 3) : arr(120, 172, 22, 172, "#e0662d", 3)}${lab(move > 0 ? 214 : 126, 177, note, move > 0 ? "end" : "start", "var(--ink)")}</g>`;
+    el.innerHTML = `<svg viewBox="0 0 720 420" role="img" aria-label="Schematic of the MJO, Kelvin, equatorial Rossby and mixed Rossby-gravity waves: where the cloudy and clear parts lie and which way each travels">
+      <defs><marker id="ahw" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--ink)"/></marker>
+        <marker id="ahwo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e0662d"/></marker></defs>
+      ${panel(14, 10, "MJO", wet(115, 105, 78, 42) + dry(265, 105, 60, 34) + arr(30, 112, 60, 112) + arr(200, 112, 172, 112) + lab(115, 70, "cloudy, rainy") + lab(265, 78, "clear, dry"),
+        1, "east, about 5 m/s; 30–60 days")}
+      ${panel(366, 10, "Kelvin wave", wet(80, 105, 34, 20) + dry(165, 105, 34, 20) + wet(250, 105, 34, 20) + arr(118, 98, 102, 98) + arr(42, 98, 58, 98) + arr(212, 98, 228, 98) + arr(288, 98, 272, 98),
+        1, "east, 10–20 m/s; a few days")}
+      ${panel(14, 210, "Equatorial Rossby wave", wet(105, 62, 34, 18) + wet(105, 142, 34, 18) + dry(235, 62, 34, 18) + dry(235, 142, 34, 18) + gyre(105, 62, 26, false) + gyre(105, 142, 26, true) + lab(170, 92, "twin swirls"),
+        -1, "west, about 5 m/s; 1–4 weeks")}
+      ${panel(366, 210, "Mixed Rossby–gravity wave", wet(85, 65, 30, 17) + dry(85, 142, 30, 17) + dry(175, 65, 30, 17) + wet(175, 142, 30, 17) + wet(265, 65, 30, 17) + dry(265, 142, 30, 17)
+        + arr(130, 124, 130, 88) + arr(220, 88, 220, 124), -1, "west; 3–6 days")}
+      <g transform="translate(14,412)">${wet(8, -2, 7, 5)}${lab(20, 2, "more cloud and rain (OLR below normal)", "start")}${dry(318, -2, 7, 5)}${lab(330, 2, "clearer than normal (OLR above normal)", "start")}</g></svg>`;
+    // the live time-longitude plot, loaded the first time the Learn page is opened
+    const box = $("#fig-hov"); if (!box) return;
+    const RANGE = { mjo: 25, kel: 20, er: 20, mrg: 15 }, cv = box.querySelector(".hov-cv"), msg = box.querySelector(".hov-msg");
+    let H = null, cur = "mjo", asked = false;
+    const col = (t) => {                                   // -1 (wet, blue) .. 0 (white) .. 1 (dry, brown)
+      const a = [[0.07, 0.27, 0.58], [0.30, 0.56, 0.85], [0.97, 0.97, 0.96], [0.86, 0.62, 0.36], [0.55, 0.30, 0.10]], x = (Math.max(-1, Math.min(1, t)) + 1) * 2, i = Math.min(3, Math.floor(x)), f = x - i;
+      return a[i].map((v, k) => Math.round((v + (a[i + 1][k] - v) * f) * 255)); };
+    function draw() {
+      if (!H) return; const F = H.fields[cur]; if (!F) return;
+      const n = F.length, W = cv.clientWidth || 640, Ht = Math.round(W * 0.62), dpr = Math.min(2, window.devicePixelRatio || 1), m = { l: 74, r: 14, t: 28, b: 52 };
+      cv.width = W * dpr; cv.height = Ht * dpr; cv.style.height = `${Ht}px`;
+      const x = cv.getContext("2d"); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, W, Ht);
+      const css = getComputedStyle(box), ink = css.getPropertyValue("--ink").trim() || "#222", ink2 = css.getPropertyValue("--ink-2").trim() || "#666";
+      const pw = W - m.l - m.r, ph = Ht - m.t - m.b, R = RANGE[cur] / H.step, src = document.createElement("canvas"); src.width = 144; src.height = n;
+      const sx = src.getContext("2d"), img = sx.createImageData(144, n);
+      for (let j = 0; j < n; j++) for (let i = 0; i < 144; i++) { const c = col(F[j][i] / R), o = (j * 144 + i) * 4; img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = 255; }
+      sx.putImageData(img, 0, 0); x.imageSmoothingEnabled = true; x.drawImage(src, m.l, m.t, pw, ph);
+      const ti = H.dates.indexOf(H.today), fy = (k) => m.t + (k + 0.5) / n * ph;
+      if (ti >= 0) { x.fillStyle = "rgba(255,255,255,.35)"; x.fillRect(m.l, fy(ti) + ph / n / 2, pw, m.t + ph - fy(ti) - ph / n / 2);
+        x.strokeStyle = ink; x.setLineDash([5, 4]); x.beginPath(); x.moveTo(m.l, fy(ti) + ph / n / 2); x.lineTo(m.l + pw, fy(ti) + ph / n / 2); x.stroke(); x.setLineDash([]);
+        x.fillStyle = ink; x.font = "600 11px system-ui, sans-serif"; x.textAlign = "right"; x.fillText("forecast", m.l + pw - 4, Math.min(m.t + ph - 4, fy(ti) + ph / n / 2 + 13)); }
+      x.font = "11px system-ui, sans-serif"; x.fillStyle = ink2; x.textAlign = "right";
+      for (let k = 0; k < n; k += 15) { const d = new Date(H.dates[k] + "T00:00Z"); x.fillText(`${d.getUTCDate()} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()]}`, m.l - 6, fy(k) + 4); }
+      x.textAlign = "center";
+      for (const [lo, t] of [[0, "0°"], [60, "60°E"], [120, "120°E"], [180, "180°"], [240, "120°W"], [300, "60°W"], [357.5, ""]]) { const px = m.l + lo / 357.5 * pw; x.fillText(t, px, m.t + ph + 15); }
+      const regions = pw > 460 ? [[20, "Africa"], [75, "Indian Ocean"], [125, "Maritime Cont."], [190, "Pacific"], [285, "Americas"]] : [[20, "Africa"], [80, "Indian O."], [190, "Pacific"], [285, "Americas"]];
+      x.fillStyle = ink; for (const [lo, t] of regions) x.fillText(t, m.l + lo / 357.5 * pw, m.t - 9);
+      const lw = Math.min(260, pw * 0.5), lx = m.l + (pw - lw) / 2, ly = Ht - 18;        // colour key
+      for (let k = 0; k < lw; k++) { const c = col(k / lw * 2 - 1); x.fillStyle = `rgb(${c})`; x.fillRect(lx + k, ly - 8, 1, 8); }
+      x.fillStyle = ink2; x.textAlign = "center"; x.fillText(`-${RANGE[cur]}`, lx, ly + 11); x.fillText("0", lx + lw / 2, ly + 11); x.fillText(`+${RANGE[cur]} W/m²`, lx + lw, ly + 11);
+    }
+    async function load() {
+      if (asked) return; asked = true;
+      try { const r = await fetch("data/wx/eqwaves_hov.json", { cache: "no-cache" }); if (!r.ok) throw new Error(r.status); H = await r.json(); msg.hidden = true; draw(); }
+      catch (e) { msg.textContent = "The time-longitude plot appears after the next live-map update (the OLR data were not available)."; }
+    }
+    box.querySelector(".hov-tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; cur = b.dataset.w;
+      for (const t of box.querySelectorAll(".hov-tabs button")) t.setAttribute("aria-pressed", String(t === b)); draw(); });
+    new IntersectionObserver((es) => { if (es[es.length - 1].isIntersecting) load(); }, { rootMargin: "300px" }).observe(box);
+    let rz = 0; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(draw, 150); });
+  }
+
   // ---------------------------------------------------------------- navigation
   const VIEWS = { today: "today", map: "map", storms: "analysis", learn: "learn", about: "about" };
   const TITLES = { today: "GlobalTCView: tropical cyclones today", map: "Live map of winds and oceans · GlobalTCView", analysis: "Storm analysis · GlobalTCView",
@@ -699,7 +769,7 @@
   } else langSel.hidden = true;
 
   // ---------------------------------------------------------------- start
-  diagrams(); route();
+  diagrams(); try { waveFigures(); } catch (e) { console.warn("wave figures:", e); } route();
   getJSON("data/storms.json").then((d) => {
     DATA = d; ACTIVE = (d.storms || []).filter((s) => s.status === "active" && s.track && s.track.length);
     today(); glance(); miniGlobe();          // the hero uses the bundled orbital image: always loads, no outside service
@@ -720,6 +790,6 @@
     flow: async (v) => { await initMap(); const f = $(`input[name="flow"][value="${v}"]`); if (f) { f.checked = true; f.dispatchEvent(new Event("change")); } },
     overlay: async (ov) => { await initMap(); const c = $(`.chip[data-ov="${ov}"]`); if (c && c.getAttribute("aria-pressed") !== "true") c.click(); },
     focus: async (lon, lat, k) => { await initMap(); both((m) => m.focus(lon, lat, k || 1.8)); },
-    open3D, openCloseUp,
+    open3D, openCloseUp, globe: () => wx3,
   };
 })();

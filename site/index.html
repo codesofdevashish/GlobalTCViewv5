@@ -288,7 +288,7 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
       <div><dt data-i18n="abp.d4">Exposure</dt><dd>GHSL GHS-POP 2025 (EU JRC); World Bank indicators; NOAA ETOPO1 elevation and depth</dd></div>
       <div><dt data-i18n="abp.d5">Climate</dt><dd>NOAA CPC (ONI), NOAA PSL (DMI), Australian Bureau of Meteorology (MJO)</dd></div>
       <div><dt data-i18n="abp.d7">Aviation</dt><dd>Contrail formation from the Schmidt–Appleman criterion on GFS; contrail warming from the open CoCiP model (pycontrails, Apache 2.0) run on GFS forecasts</dd></div>
-      <div><dt data-i18n="abp.d6">Maps</dt><dd>NASA Blue Marble and GIBS imagery, including MODIS aerosol optical depth; Natural Earth coastlines and places. Close-up map: <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> vector tiles from OpenStreetMap (© OpenStreetMap contributors), <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles</a>, <a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless - https://s2maps.eu</a> by <a href="https://eox.at" target="_blank" rel="noopener">EOX IT Services GmbH</a> (contains modified Copernicus Sentinel data 2024), drawn with MapLibre GL JS</dd></div>
+      <div><dt data-i18n="abp.d6">Maps</dt><dd>NASA Blue Marble and GIBS imagery, including MODIS aerosol optical depth; Natural Earth coastlines and places. Terrain on the globe and the close-up map: AWS Terrain Tiles and Sentinel-2 cloudless (below), with our own NOAA ETOPO 20-minute grid when they cannot be reached. Close-up map: <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> vector tiles from OpenStreetMap (© OpenStreetMap contributors), <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles</a>, <a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless - https://s2maps.eu</a> by <a href="https://eox.at" target="_blank" rel="noopener">EOX IT Services GmbH</a> (contains modified Copernicus Sentinel data 2024), drawn with MapLibre GL JS</dd></div>
     </dl></section>
 
   <section class="ab-block" aria-labelledby="ab-meth"><h2 id="ab-meth" data-i18n="abp.ml">Methods and limits</h2>
@@ -367,7 +367,8 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
       <div class="d3-row" id="d3-row" hidden>
         <button type="button" class="d3-open" id="cu-open"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 20 6-11 4 6 3-4 5 9z"/><path d="M15 6h.01"/></svg><span data-i18n="cu.open">Close-up map: terrain, streets, buildings</span></button>
         <button type="button" class="d3-open" id="d3-open"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 7.5v9L12 21l9-4.5v-9z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/></svg><span data-i18n="d3.open">3D clouds and sky here</span></button>
-        <label class="tgl d3-deep"><input type="checkbox" id="ly-deep" checked> <span data-i18n="d3.deep">Zoom in on the globe to go to the close-up map</span></label>
+        <label class="tgl d3-deep"><input type="checkbox" id="ly-terrain" checked> <span data-i18n="tr.globe">Realistic terrain when zoomed in (tilt with right-drag or two fingers)</span></label>
+        <label class="tgl d3-deep"><input type="checkbox" id="ly-deep"> <span data-i18n="d3.deep">Zoom in on the globe to go to the close-up map</span></label>
         <p class="d3-note" data-i18n="d3.note">The close-up map shows real terrain, streets, place names and 3D buildings with this map's weather on top. The 3D box shows the clouds in 3D, where you can also stand on the ground and look at the sky. Each loads only when opened.</p>
       </div>
       <div class="modelseg" role="group" aria-label="Weather model">
@@ -756,7 +757,16 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
         <li><strong>Equatorial Rossby (ER) waves</strong> drift slowly westward, with pairs of swirls on each side of the equator that can grow into twin cyclones.</li>
         <li><strong>Mixed Rossby–gravity (MRG) waves</strong> move westward and leave a train of small disturbances, a common seed of Pacific typhoons.</li>
       </ul>
+      <figure class="diagram" id="fig-waves"></figure>
       <p>The live map shows each wave in satellite measurements of <strong>outgoing longwave radiation (OLR)</strong>: tall, cold cloud tops send out less heat, so a negative OLR anomaly marks the wet part of a wave. The site filters NOAA's daily OLR record in space and time to separate the MJO, Kelvin, ER and MRG signals.</p>
+      <figure class="diagram hov" id="fig-hov" aria-labelledby="hov-cap">
+        <div class="hov-tabs" role="group" aria-label="Wave type">
+          <button type="button" data-w="mjo" aria-pressed="true">MJO</button><button type="button" data-w="kel" aria-pressed="false">Kelvin</button>
+          <button type="button" data-w="er" aria-pressed="false">Equatorial Rossby</button><button type="button" data-w="mrg" aria-pressed="false">MRG</button>
+        </div>
+        <div class="hov-plot"><canvas class="hov-cv" role="img" aria-label="Time-longitude plot of the filtered OLR anomaly along the equator"></canvas><p class="hov-msg">Loading the last 90 days…</p></div>
+        <figcaption id="hov-cap">The last 90 days and the next 5, along the equator (10°S–10°N): blue is more cloud and rain than normal, brown is clearer. Streaks that slope down to the right travel east (MJO, Kelvin); down to the left, west (equatorial Rossby, MRG). The flatter the streak, the faster the wave. Data: NOAA daily OLR, then NCEP GFS for the latest days and the forecast, filtered as in Wheeler and Kiladis (1999).</figcaption>
+      </figure>
       <button type="button" class="btn" data-scene="waves">Show the MJO on the live map</button>
       <p id="l-mjo-now" class="now-note" hidden></p>
     </section>
@@ -781,7 +791,7 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
         <li><strong>Particles</strong> move with the wind, coloured by speed: they spiral in near the surface and out near the top.</li>
         <li><strong>The floor</strong> is the wind speed near the sea surface, with the coast drawn on top.</li>
       </ul>
-      <p>Zoom all the way in, or press <em>Sky</em>, to stand on the surface and look up at the clouds, with the sky coloured by the real position of the sun. On the live map, keep zooming in on the 3D globe to reach the close-up map, with real terrain, streets and 3D buildings under the weather; its <em>3D clouds</em> button opens the same kind of 3D box around that spot, with relief, a satellite floor and towns. Tap the floor to read the height, the kind of terrain and the nearest town. In the <em>Structure</em> style each feature has its own colour (violet vortex column, orange rising air, grey-white moist air), lighter higher up; the hPa axis on the box gives the heights. Numbers on the legend give the thresholds used, and you can change them in the panel. The model grid is 0.5°, about 55 km, so the eye and eyewall look broader and weaker than they really are. Use the record button to save the view as a video.</p>
+      <p>Zoom all the way in, or press <em>Sky</em>, to stand on the surface and look up at the clouds, with the sky coloured by the real position of the sun. On the live map, zoom in on the 3D globe and real terrain appears on it, lit by the sun at the map's time; tilt it to see mountains against the sky. The close-up map (in Layers) adds streets and 3D buildings, and its <em>3D clouds</em> button opens the same kind of 3D box around that spot, with relief, a satellite floor and towns. Tap the floor to read the height, the kind of terrain and the nearest town. In the <em>Structure</em> style each feature has its own colour (violet vortex column, orange rising air, grey-white moist air), lighter higher up; the hPa axis on the box gives the heights. Numbers on the legend give the thresholds used, and you can change them in the panel. The model grid is 0.5°, about 55 km, so the eye and eyewall look broader and weaker than they really are. Use the record button to save the view as a video.</p>
     </section>
 
     <section id="l-ens" aria-labelledby="l11">

@@ -17,7 +17,8 @@
     const lite = (window.matchMedia && matchMedia("(pointer: coarse)").matches);
     const renderer = new T.WebGLRenderer({ canvas, antialias: !lite, alpha: true }); renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lite ? 1.5 : 2));
     const scene = new T.Scene(), camera = new T.PerspectiveCamera(32, 1, 0.05, 100);
-    let dist = 3.0; camera.position.set(0, 0, dist);
+    let dist = 3.0, curD = 3.0; camera.position.set(0, 0, dist);
+    const MIN_D = 1.0016;                                       // about 10 km above the ground
     const globe = new T.Group(); globe.rotation.order = "XYZ"; scene.add(globe);
     const st = { vert: false, flow: "wind", level: 850, mode: "single", scalar: "speed", wind: true, contours: true, storms: true, running: true, storms_: [] };
 
@@ -173,11 +174,13 @@
 
     const GIBS4326 = "https://gibs.earthdata.nasa.gov/wmts/epsg4326/best/wmts.cgi?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=BlueMarble_ShadedRelief_Bathymetry&STYLE=default&TILEMATRIXSET=500m&FORMAT=image%2Fjpeg";
     let patch = null, patchKey = "";
-    function viewCentre() { const v = globe.worldToLocal(camera.position.clone()).normalize(); const lat = 90 - Math.acos(v.y) / D; let lon = 90 - Math.atan2(v.z, v.x) / D; lon = ((lon + 540) % 360) - 180; return [lat, lon]; }
+    function viewCentre() { return targetLL(); }
+    function targetLL() { const v = globe.worldToLocal(new T.Vector3(0, 0, 1)).normalize(); const lat = 90 - Math.acos(Math.max(-1, Math.min(1, v.y))) / D; let lon = 90 - Math.atan2(v.z, v.x) / D; lon = ((lon + 540) % 360) - 180; return [lat, lon]; }
     function dropPatch() { if (patch) { globe.remove(patch); patch.geometry.dispose(); patch.material.map.dispose(); patch.material.dispose(); patch = null; patchKey = ""; } }
     function updateDetail() {
-      const d = camera.position.z; if (d > 2.1 || drag) { if (d > 2.1) dropPatch(); return; }
-      const [lat, lon] = viewCentre(), h = el.clientHeight || 600, span = 2 * (d - 1) * Math.tan(camera.fov * D / 2) / D * 1.15;   // degrees of arc in view
+      const d = curD; if (d > 2.1 || drag) { if (d > 2.1) dropPatch(); return; }
+      if (ter.visible && TER.img) { dropPatch(); return; }      // the terrain layer brings its own, sharper image
+      const [lat, lon] = targetLL(), h = el.clientHeight || 600, span = 2 * (d - 1) * Math.tan(camera.fov * D / 2) / D * 1.15;   // degrees of arc in view
       let z = Math.max(1, Math.min(7, Math.ceil(Math.log2(0.5625 / (span / h))))), win = Math.min(120, span * 1.7), TS, c0, c1, r0, r1;
       for (;;) {
         TS = 288 / 2 ** z; const maxC = Math.ceil(360 / TS) - 1, maxR = Math.ceil(180 / TS) - 1;
@@ -206,12 +209,132 @@
     }
     setInterval(updateDetail, 800);
 
+    // ---- realistic terrain when zoomed in: relief from AWS Terrain Tiles (our own NOAA 20-minute grid at once, and if they fail),
+    // a Sentinel-2 cloudless image, shading by the sun at the map's time, haze, and tilting to see the relief in profile.
+    // Free, keyless services: AWS Terrain Tiles (Registry of Open Data) and Sentinel-2 cloudless by EOX (non-commercial, attribution).
+    const TER = { on: true, tilt: 0, cur: 0, mesh: null, key: "", seq: 0, grid: null, exag: 2, ownE: null };
+    const AWS = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
+    const S2 = (z, x, y) => `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/${z}/${y}/${x}.jpg`;
+    const mx = (lon, Z) => ((lon + 180) / 360) * Z;
+    const my = (lat, Z) => { const r = Math.max(-85, Math.min(85, lat)) * D; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * Z; };
+    const img = (url, ms = 12000) => new Promise((ok, no) => { const im = new Image(); im.crossOrigin = "anonymous"; im.decoding = "async";
+      const t = setTimeout(() => { im.src = ""; no(new Error("timeout")); }, ms); im.onload = () => { clearTimeout(t); ok(im); }; im.onerror = () => { clearTimeout(t); no(new Error(url)); }; im.src = url; });
+    const pix = (im) => { const c = document.createElement("canvas"); c.width = im.naturalWidth; c.height = im.naturalHeight; const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(im, 0, 0); return x.getImageData(0, 0, c.width, c.height); };
+    const terra = (p, o) => p[o] * 256 + p[o + 1] + p[o + 2] / 256 - 32768;
+    let ownP = null;                                         // our own grid (vendor/earth/etopo20.png): loaded the first time terrain is needed
+    function ownGrid() { if (!ownP) ownP = img("vendor/earth/etopo20.png", 30000).then((im) => { TER.ownE = pix(im); return TER.ownE; }).catch(() => null); return ownP; }
+    function ownAt(lat, lon) {                               // bilinear on 1080 x 540 cells, north first, from 180 W
+      const E = TER.ownE, W = E.width, H = E.height, p = E.data, x = ((lon + 180) * 3 - 0.5 + W) % W, y = Math.max(0, Math.min(H - 1.001, (90 - lat) * 3 - 0.5));
+      const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, i1 = (i + 1) % W, at = (a, b) => terra(p, (b * W + a) * 4);
+      return (at(i, j) * (1 - fx) + at(i1, j) * fx) * (1 - fy) + (at(i, j + 1) * (1 - fx) + at(i1, j + 1) * fx) * fy;
+    }
+    async function mosaic(url, z, n, s, w, e, maxSide) {     // web-Mercator tiles over a box, drawn on one canvas
+      const Z = 2 ** z, x0 = Math.floor(mx(w, Z)), x1 = Math.floor(mx(e, Z)), y0 = Math.max(0, Math.floor(my(n, Z))), y1 = Math.min(Z - 1, Math.floor(my(s, Z)));
+      if (x1 - x0 + 1 > maxSide || y1 - y0 + 1 > maxSide) throw new Error("too many tiles");
+      const cv = document.createElement("canvas"); cv.width = (x1 - x0 + 1) * 256; cv.height = (y1 - y0 + 1) * 256; const cx = cv.getContext("2d", { willReadFrequently: true });
+      const jobs = []; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) jobs.push(img(url(z, ((x % Z) + Z) % Z, y)).then((im) => cx.drawImage(im, (x - x0) * 256, (y - y0) * 256, 256, 256)));
+      await Promise.all(jobs);
+      return { cv, cx, z, Z, x0, y0, w: cv.width, h: cv.height };
+    }
+    const tileZ = (spanDeg, side) => { let z = 2; while (z < 14 && 360 / 2 ** (z + 1) * side > spanDeg) z++; return z; };   // finest zoom that covers the span in <= side tiles
+    const terMat = () => new T.ShaderMaterial({ transparent: true, depthWrite: true,
+      uniforms: { img: { value: null }, hasImg: { value: 0 }, sun: { value: new T.Vector3(0, 1, 0) }, haze: { value: new T.Vector3(0.70, 0.78, 0.86) }, hazeK: { value: 0 }, alpha: { value: 0 } },
+      vertexShader: `attribute float fade; attribute float elev; varying vec2 vUv; varying vec3 vN; varying vec3 vP; varying float vF; varying float vE; varying float vDist;
+        void main() { vUv = uv; vN = normal; vP = position; vF = fade; vE = elev; vec4 mv = modelViewMatrix * vec4(position, 1.0); vDist = -mv.z; gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `uniform sampler2D img; uniform float hasImg; uniform vec3 sun; uniform vec3 haze; uniform float hazeK; uniform float alpha;
+        varying vec2 vUv; varying vec3 vN; varying vec3 vP; varying float vF; varying float vE; varying float vDist;
+        vec3 hyps(float e) { if (e <= 0.0) return vec3(0.10, 0.25, 0.40);
+          vec3 c = mix(vec3(0.30, 0.42, 0.22), vec3(0.45, 0.48, 0.28), smoothstep(0.0, 600.0, e)); c = mix(c, vec3(0.52, 0.44, 0.32), smoothstep(600.0, 2000.0, e));
+          c = mix(c, vec3(0.58, 0.55, 0.52), smoothstep(2000.0, 4000.0, e)); return mix(c, vec3(0.95, 0.96, 0.98), smoothstep(4300.0, 5600.0, e)); }
+        void main() {
+          vec3 up = normalize(vP), n = normalize(vN);
+          float lit = dot(n, sun) - dot(up, sun);                 // relief only: flat ground keeps the brightness of the globe around it
+          float shade = clamp(1.0 + 2.2 * lit, 0.30, 1.55);
+          vec3 base = hasImg > 0.5 ? texture2D(img, vUv).rgb : hyps(vE);
+          vec3 col = base * shade;
+          col = mix(col, haze, 1.0 - exp(-vDist * hazeK));       // haze with distance (strong only when tilted towards the horizon)
+          gl_FragColor = vec4(col, alpha * vF);
+        }` });
+    const ter = new T.Mesh(new T.BufferGeometry(), terMat()); ter.renderOrder = 1; ter.visible = false; ter.frustumCulled = false; globe.add(ter);
+    const fine = new T.Mesh(new T.BufferGeometry(), terMat()); fine.renderOrder = 2; fine.visible = false; fine.frustumCulled = false; globe.add(fine);   // finer detail around the view centre
+    fine.material.polygonOffset = true; fine.material.polygonOffsetFactor = -2; fine.material.polygonOffsetUnits = -4;   // drawn over the wide patch where they overlap
+    const LAY = [{ mesh: ter, seq: 0, grid: null, img: false }, { mesh: fine, seq: 0, grid: null, img: false }];
+    function sunLocal(lat, lon) {                            // light: the real sun when it is well up there, else a soft light from the north-west
+      const m = src.meta && src.meta(), t = m && m.times && m.times[src.time ? src.time() : 0], ms = t ? Date.parse(t.time.replace("Z", ":00Z")) : Date.now(), d = new Date(ms);
+      const doy = (Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - Date.UTC(d.getUTCFullYear(), 0, 0)) / 864e5, dec = -23.44 * Math.cos(2 * Math.PI * (doy + 10) / 365);
+      const sl = -((d.getUTCHours() + d.getUTCMinutes() / 60) - 12) * 15, S = new T.Vector3(...ll2v(dec, sl, 1)).normalize();
+      const up = new T.Vector3(...ll2v(lat, lon, 1)).normalize(), north = new T.Vector3(...ll2v(lat + 0.5, lon, 1)).sub(up).normalize(), east = new T.Vector3().crossVectors(north, up).normalize();
+      const nw = up.clone().multiplyScalar(Math.sin(45 * D)).add(north.clone().sub(east).normalize().multiplyScalar(Math.cos(45 * D))).normalize();
+      const el = S.dot(up), k = Math.max(0, Math.min(1, (el - 0.12) / 0.25));
+      return nw.lerp(S, k).normalize();
+    }
+    async function buildTerrain(L, c, half, alt, exag) {
+      const my_ = ++L.seq, N = lite ? 84 : 150, n = c[0] + half, s = c[0] - half, w = c[1] - half * 1.05, e = c[1] + half * 1.05, span = 2 * half, mesh = L.mesh;
+      // heights: our own grid at once, then the finer AWS tiles
+      const E = new Float32Array(N * N), lat = (j) => n - (n - s) * j / (N - 1), lon = (i) => w + (e - w) * i / (N - 1);
+      const own = await ownGrid(); if (my_ !== L.seq) return;
+      if (own) for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) E[j * N + i] = ownAt(lat(j), lon(i));
+      let src_ = own ? "NOAA ETOPO (own grid)" : "", ok = !!own;
+      try { const M = await mosaic(AWS, Math.min(13, tileZ(span * 1.3, lite ? 3 : 4)), n, s, w, e, lite ? 5 : 6); if (my_ !== L.seq) return;
+        const P = M.cx.getImageData(0, 0, M.w, M.h).data;
+        for (let j = 0; j < N; j++) { const py = (my(lat(j), M.Z) - M.y0) * 256 - 0.5;
+          for (let i = 0; i < N; i++) { const px = (mx(lon(i), M.Z) - M.x0) * 256 - 0.5, x0 = Math.max(0, Math.min(M.w - 2, Math.floor(px))), y0 = Math.max(0, Math.min(M.h - 2, Math.floor(py))), fx = Math.max(0, Math.min(1, px - x0)), fy = Math.max(0, Math.min(1, py - y0));
+            const at = (a, b) => terra(P, (b * M.w + a) * 4); E[j * N + i] = (at(x0, y0) * (1 - fx) + at(x0 + 1, y0) * fx) * (1 - fy) + (at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx) * fy; } }
+        src_ = "AWS Terrain Tiles"; ok = true;
+      } catch (err) { /* keep our own grid */ }
+      if (!ok || my_ !== L.seq) return;
+      // the mesh: heights above sea level (the sea stays flat), Mercator texture coordinates for the imagery, faded edges
+      const pos = new Float32Array(N * N * 3), uv = new Float32Array(N * N * 2), fade = new Float32Array(N * N), elev = new Float32Array(N * N), idx = [];
+      const Zi = 2 ** tileZ(span * 1.3, lite ? 4 : 6);
+      const ix0 = Math.floor(mx(w, Zi)), iy0 = Math.max(0, Math.floor(my(n, Zi))), ix1 = Math.floor(mx(e, Zi)), iy1 = Math.min(Zi - 1, Math.floor(my(s, Zi)));
+      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+        const k = j * N + i, la = lat(j), lo = lon(i), h = Math.max(0, E[k]), r = 1 + 0.00002 + h * exag / 6371e3, v = ll2v(la, lo, r);
+        pos.set(v, k * 3); elev[k] = E[k];
+        uv[k * 2] = (mx(lo, Zi) - ix0) / (ix1 - ix0 + 1); uv[k * 2 + 1] = 1 - (my(la, Zi) - iy0) / (iy1 - iy0 + 1);
+        const ex_ = Math.max(Math.abs(i / (N - 1) - 0.5), Math.abs(j / (N - 1) - 0.5)) * 2; fade[k] = 1 - Math.max(0, Math.min(1, (ex_ - 0.8) / 0.2));
+      }
+      for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) { const a = j * N + i, b = a + 1, c2 = a + N, d = c2 + 1; idx.push(a, c2, b, b, c2, d); }
+      const g = new T.BufferGeometry(); g.setAttribute("position", new T.BufferAttribute(pos, 3)); g.setAttribute("uv", new T.BufferAttribute(uv, 2));
+      g.setAttribute("fade", new T.BufferAttribute(fade, 1)); g.setAttribute("elev", new T.BufferAttribute(elev, 1)); g.setIndex(idx); g.computeVertexNormals();
+      const old = mesh.geometry; mesh.geometry = g; old.dispose();
+      mesh.material.uniforms.hasImg.value = 0; mesh.material.uniforms.sun.value.copy(sunLocal(c[0], c[1]));
+      L.grid = { n, s, w, e, N, E }; L.img = false; mesh.visible = true; if (L === LAY[0]) { TER.grid = L.grid; TER.src = src_; }
+      // the picture: Sentinel-2 cloudless
+      try { const M = await mosaic(S2, Math.log2(Zi), n, s, w, e, lite ? 6 : 8); if (my_ !== L.seq) return;
+        const tx = new T.CanvasTexture(M.cv); tx.anisotropy = renderer.capabilities.getMaxAnisotropy(); tx.encoding = T.LinearEncoding;
+        if (mesh.material.uniforms.img.value) mesh.material.uniforms.img.value.dispose();
+        mesh.material.uniforms.img.value = tx; mesh.material.uniforms.hasImg.value = 1; L.img = true; if (L === LAY[0]) TER.img = true;
+      } catch (err) { L.img = false; if (L === LAY[0]) TER.img = false; }   // no imagery: terrain colours
+    }
+    function terrAt(lat, lon) {                              // metres from the finest patch that covers the point (0 outside both)
+      const G1 = LAY[1].grid, G = G1 && fine.visible && lat <= G1.n && lat >= G1.s && lon >= G1.w && lon <= G1.e ? G1 : (ter.visible ? TER.grid : null); if (!G) return 0;
+      const fi = (lon - G.w) / (G.e - G.w) * (G.N - 1), fj = (G.n - lat) / (G.n - G.s) * (G.N - 1); if (fi < 0 || fj < 0 || fi > G.N - 1 || fj > G.N - 1) return 0;
+      const i = Math.min(G.N - 2, Math.floor(fi)), j = Math.min(G.N - 2, Math.floor(fj)), a = fi - i, b = fj - j, E = G.E, N = G.N;
+      return Math.max(0, (E[j * N + i] * (1 - a) + E[j * N + i + 1] * a) * (1 - b) + (E[(j + 1) * N + i] * (1 - a) + E[(j + 1) * N + i + 1] * a) * b);
+    }
+    const ALT_ON = 0.26, ALT_FULL = 0.18;                    // terrain fades in between about 1650 and 1150 km up
+    function updateTerrain() {
+      if (!TER.on || drag) return;
+      const alt = curD - 1;
+      if (alt > ALT_ON) { if (ter.visible) { ter.visible = fine.visible = false; TER.key = ""; TER.grid = null; LAY[0].grid = LAY[1].grid = null; } return; }
+      const [lat, lon] = targetLL(), half = Math.max(0.3, Math.min(18, alt * 6371 / 111 * (1.5 + 2.6 * Math.sin(TER.cur)))), lead = half * 0.45 * Math.sin(TER.cur);
+      const c = [Math.max(-80, Math.min(80, lat + lead)), lon], q = Math.max(0.05, half / 4);
+      const key = `${Math.round(c[0] / q)}|${Math.round(c[1] / q)}|${Math.round(Math.log2(half) * 3)}`;
+      if (key === TER.key) return; TER.key = key;
+      const exag = TER.exag = Math.max(1.5, Math.min(5, 1.5 + alt * 6371 / 350));   // a little more height when seen from higher up
+      buildTerrain(LAY[0], c, half, alt, exag);
+      if (alt < 0.08) { const h2 = Math.max(0.12, half / 3.5), c2 = [Math.max(-80, Math.min(80, lat + h2 * 0.5 * Math.sin(TER.cur))), lon]; buildTerrain(LAY[1], c2, h2, alt, exag); }
+      else { fine.visible = false; LAY[1].grid = null; LAY[1].seq++; }
+    }
+    setInterval(updateTerrain, 700);
+
     // ---- crisp vector coastlines over the Earth image
     window.WxMap.landSet("50m").then((L) => {
       if (!L) return; const pts = [];
       for (const line of L.coast.coordinates) for (let i = 1; i < line.length; i++) pts.push(...ll2v(line[i - 1][1], line[i - 1][0], 1.0012), ...ll2v(line[i][1], line[i][0], 1.0012));
       const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(pts, 3));
       const coastLines = new T.LineSegments(g, new T.LineBasicMaterial({ color: 0xe8f0f4, transparent: true, opacity: 0.7, depthWrite: false })); coastLines.renderOrder = 3; globe.add(coastLines);
+      TER.coast = coastLines;
     });
     // ---- place names: most important first, no overlaps, hidden on the far side
     const lab = Object.assign(document.createElement("canvas"), { className: "wx3d-places" }); el.insertBefore(lab, labels);
@@ -221,13 +344,13 @@
       const w = el.clientWidth, h = el.clientHeight, dpr = Math.min(window.devicePixelRatio || 1, lite ? 1.5 : 2);
       if (lab.width !== Math.round(w * dpr) || lab.height !== Math.round(h * dpr)) { lab.width = Math.round(w * dpr); lab.height = Math.round(h * dpr); lab.style.width = `${w}px`; lab.style.height = `${h}px`; }
       lctx.setTransform(dpr, 0, 0, dpr, 0, 0); lctx.clearRect(0, 0, w, h); if (!placeList.length || st.labels === false) return;
-      const d = camera.position.z, rpx = (h / 2) * Math.tan(Math.asin(Math.min(0.999, 1 / d))) / Math.tan(camera.fov * D / 2);
+      const d = curD, rpx = (h / 2) * Math.tan(Math.asin(Math.min(0.999, 1 / d))) / Math.tan(camera.fov * D / 2);
       const z = Math.log2(2 * Math.PI * rpx / 256) + 0.9, boxes = []; let n = 0;
       camDir.copy(camera.position).normalize();
       for (const p of placeList) {
         if (p[3] > z) break;
-        pv.set(...ll2v(p[1], p[2], 1.0015)); globe.localToWorld(pv);
-        if (pv.clone().normalize().dot(camDir) < 0.18) continue;
+        pv.set(...ll2v(p[1], p[2], 1.0015 + (ter.visible ? terrAt(p[1], p[2]) * TER.exag / 6371e3 : 0))); globe.localToWorld(pv);
+        if (pv.clone().normalize().dot(camDir) < 0.18 || (TER.cur > 0.05 && pv.distanceTo(camera.position) > (curD - 1) * 9 + 0.02)) continue;
         pv.project(camera); const x = (pv.x * 0.5 + 0.5) * w, y = (-pv.y * 0.5 + 0.5) * h; if (x < 0 || y < 0 || x > w || y > h) continue;
         const name = window.WxMap.placeName(p), big = p[3] <= 3;
         lctx.font = `${big ? 600 : 500} ${big ? 13 : 12}px "IBM Plex Sans Condensed", "Arial Narrow", sans-serif`;
@@ -256,15 +379,20 @@
     }
 
     // ---- interaction
-    let drag = null, moved = false;
+    let drag = null, moved = false, pinchY = 0;
     const touches = new Map(); let pinch = null;             // two fingers: pinch to zoom
     canvas.addEventListener("pointerdown", (e) => { touches.set(e.pointerId, [e.clientX, e.clientY]);
-      if (touches.size === 2) { const [p1, p2] = [...touches.values()]; pinch = Math.hypot(p1[0] - p2[0], p1[1] - p2[1]); drag = null; return; } drag = { x: e.clientX, y: e.clientY }; moved = false; canvas.setPointerCapture(e.pointerId); });
+      if (touches.size === 2) { const [p1, p2] = [...touches.values()]; pinch = Math.hypot(p1[0] - p2[0], p1[1] - p2[1]); pinchY = (p1[1] + p2[1]) / 2; drag = null; return; }
+      drag = { x: e.clientX, y: e.clientY, tilt: e.button === 2 || e.ctrlKey || e.shiftKey }; moved = false; try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* not a live pointer */ } });
+    canvas.addEventListener("contextmenu", (e) => { if (curD - 1 < ALT_ON) e.preventDefault(); });
     canvas.addEventListener("pointermove", (e) => {
       if (touches.has(e.pointerId)) touches.set(e.pointerId, [e.clientX, e.clientY]);
-      if (pinch && touches.size === 2) { const [p1, p2] = [...touches.values()], d1 = Math.hypot(p1[0] - p2[0], p1[1] - p2[1]), d0 = pinch;
-        if (Math.abs(d1 - d0) > 4) { zoom(d0 / d1); pinch = d1; moved = true; } return; }
+      if (pinch && touches.size === 2) { const [p1, p2] = [...touches.values()], d1 = Math.hypot(p1[0] - p2[0], p1[1] - p2[1]), d0 = pinch, my2 = (p1[1] + p2[1]) / 2;
+        if (Math.abs(d1 - d0) > 4) { zoom(d0 / d1); pinch = d1; moved = true; }
+        else if (Math.abs(my2 - pinchY) > 2) { setTilt(TER.tilt - (my2 - pinchY) * 0.006); moved = true; }      // two fingers up or down: tilt
+        pinchY = my2; return; }
       if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
+      if (drag.tilt) { setTilt(TER.tilt - dy * 0.006); drag = Object.assign(drag, { x: e.clientX, y: e.clientY }); return; }
       const k = 0.005 * (dist - 1) / 2.6; globe.rotation.y += dx * k; globe.rotation.x = Math.max(-1.3, Math.min(1.3, globe.rotation.x + dy * k)); drag = { x: e.clientX, y: e.clientY };
     });
     const endTouch = (e) => { touches.delete(e.pointerId); if (touches.size < 2) pinch = null; };
@@ -272,20 +400,27 @@
     canvas.addEventListener("pointerup", (e) => { const wasPinch = !!pinch || touches.size > 1; endTouch(e); if (wasPinch) { drag = null; return; } if (!moved) pick(e); drag = null; });
     canvas.addEventListener("wheel", (e) => { e.preventDefault(); zoom(e.deltaY < 0 ? 1 / 1.12 : 1.12); }, { passive: false });
     // zooming in past DEEP (about 1400 km up) hands over to the 3D box when the page allows it (opts.deepZoom), otherwise as before
-    const DEEP = 1.22; let deepPush = 0;
+    // the globe now goes down to about 10 km above the ground; past that, the close-up map takes over if the page allows it (opts.deepZoom)
+    let deepPush = 0;
     const zoom = (f) => {
-      const nd = 1 + (dist - 1) * f;
-      if (f < 1 && nd < DEEP && opts.deepZoom && opts.deepZoom()) {
-        dist = Math.max(DEEP, Math.min(dist, 7));
-        if (camera.position.z < DEEP + 0.03 && ++deepPush >= 2) { deepPush = 0; if (opts.onDeepZoom) opts.onDeepZoom(viewCentre()); }
+      const nd = 1 + (dist - 1) * f, low = TER.on ? MIN_D : 1.06;
+      if (f < 1 && nd < low) {
+        dist = low;
+        if (opts.deepZoom && opts.deepZoom() && curD < low * 1.002 && ++deepPush >= 3) { deepPush = 0; if (opts.onDeepZoom) opts.onDeepZoom(viewCentre()); }
         return;
       }
-      deepPush = 0; dist = Math.max(1.06, Math.min(7, nd));
+      deepPush = 0; dist = Math.max(low, Math.min(7, nd));
     };
+    const maxTilt = () => Math.max(0, Math.min(1, (ALT_ON + 0.04 - (curD - 1)) / 0.22)) * 1.3;   // up to 75 degrees close in, none from far out
+    function setTilt(t) { TER.tilt = Math.max(0, Math.min(maxTilt(), t)); }
+    const tiltUI = Object.assign(document.createElement("div"), { className: "wx3d-tilt", hidden: true });
+    tiltUI.innerHTML = '<button type="button" data-t="up" aria-label="Tilt to see the horizon" title="Tilt (or right-drag, or two fingers up)">⤒</button><button type="button" data-t="down" aria-label="Tilt back" title="Tilt back">⤓</button><button type="button" data-t="top" aria-label="Look straight down" title="Look straight down">⊙</button>';
+    tiltUI.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; const t = b.dataset.t; setTilt(t === "up" ? TER.tilt + 0.3 : t === "down" ? TER.tilt - 0.3 : 0); });
+    el.append(tiltUI);
     const ray = new T.Raycaster(), ndc = new T.Vector2();
     function pick(e) {
       const r = canvas.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-      ray.setFromCamera(ndc, camera); const hit = ray.intersectObject(earth, false)[0]; if (!hit) return;
+      ray.setFromCamera(ndc, camera); const hit = ray.intersectObjects(ter.visible ? [fine, ter, earth].filter((m) => m.visible) : [earth], false)[0]; if (!hit) return;
       const p = globe.worldToLocal(hit.point.clone()).normalize(), lat = 90 - Math.acos(p.y) / D, lon = 90 - Math.atan2(p.z, p.x) / D;
       const L = ((lon + 540) % 360) - 180; opts.onPick && opts.onPick(src.readout(L, lat));
     }
@@ -301,9 +436,19 @@
     const v3 = new T.Vector3();
     function frame() {
       requestAnimationFrame(frame); if (!st.running || !el.clientWidth) return;
-      camera.position.z += (dist - camera.position.z) * 0.15;
+      curD += (dist - curD) * 0.15; TER.tilt = Math.min(TER.tilt, maxTilt()); TER.cur += (TER.tilt - TER.cur) * 0.12;
+      { const alt = curD - 1, [tl, tn] = targetLL(), lift = ter.visible ? terrAt(tl, tn) * TER.exag / 6371e3 : 0, A = Math.max(0.0012, alt - lift);
+        const tz = 1 + lift; camera.position.set(0, -A * Math.sin(TER.cur), tz + A * Math.cos(TER.cur)); camera.lookAt(0, 0, tz);
+        camera.near = Math.max(0.00005, Math.min(0.05, A * 0.08)); camera.far = curD + 2.5; camera.updateProjectionMatrix();
+        const k = Math.max(0, Math.min(1, (ALT_ON - alt) / (ALT_ON - ALT_FULL))), hk = 0.3 + 8 * Math.pow(Math.sin(TER.cur), 1.6) * Math.max(0.2, Math.min(1, 0.05 / Math.max(0.003, alt)));
+        for (const m of [ter, fine]) { m.material.uniforms.alpha.value = k; m.material.uniforms.hazeK.value = hk; }
+        flowMat.opacity = alt < 0.03 ? 0.45 + 0.55 * alt / 0.03 : 1;
+        if (TER.coast) TER.coast.visible = !(ter.visible && TER.img && k > 0.9);
+        overlay.material.opacity = alt < 0.03 ? 0.35 + 0.65 * alt / 0.03 : 1;          // weather colours lighter very close in, so the ground shows
+        tiltUI.hidden = !TER.on || alt > ALT_ON;
+        el.style.setProperty("--sky", (Math.max(0, Math.min(1, (0.06 - alt) / 0.05)) * Math.min(1, TER.cur / 0.6)).toFixed(2)); }
       if (!drag) stepSystems();
-      const ms = Math.max(0.006, Math.min(0.035, 0.035 * (camera.position.z - 1) / 2.6));     // markers keep their size on screen
+      const ms = Math.max(0.002, Math.min(0.035, 0.035 * (curD - 1) / 2.6));     // markers keep their size on screen
       for (const o of stormObjs) o.obj.scale.set(ms, ms, 1);
       for (const o of stormObjs) {                                    // labels follow their storms
         o.obj.getWorldPosition(v3); const facing = v3.clone().normalize().dot(camera.position.clone().normalize()); v3.project(camera);
@@ -322,7 +467,11 @@
       buildSystems(); buildContours(); paintOverlay(); buildStorms();
     }
     return {
-      refresh, focus, zoomIn: () => zoom(1 / 1.3), zoomOut: () => zoom(1.3), zoomTo(d) { dist = Math.max(1.06, Math.min(7, d)); }, pause(p) { st.running = !p; }, redraw: resize,
+      refresh, focus, zoomIn: () => zoom(1 / 1.3), zoomOut: () => zoom(1.3), zoomTo(d) { dist = Math.max(MIN_D, Math.min(7, d)); },
+      setTerrain(on) { TER.on = !!on; if (!on) { ter.visible = fine.visible = false; TER.key = ""; TER.grid = null; LAY[0].grid = LAY[1].grid = null; TER.tilt = 0; dist = Math.max(dist, 1.06); } },
+      terrainInfo: () => { const G = TER.grid; let lo = Infinity, hi = -Infinity; if (G) for (const v of G.E) { if (v < lo) lo = v; if (v > hi) hi = v; }
+        return { on: TER.on, visible: ter.visible, src: TER.src || "", img: !!TER.img, tilt: TER.cur, alt: curD - 1, exag: TER.exag, emin: G ? Math.round(lo) : null, emax: G ? Math.round(hi) : null,
+                 box: G ? [G.s, G.n, G.w, G.e].map((x) => +x.toFixed(2)) : null, centre: targetLL().map((x) => +x.toFixed(2)), verts: ter.geometry.attributes.position ? ter.geometry.attributes.position.count : 0 }; }, pause(p) { st.running = !p; }, redraw: resize,
       async set(k, v) { st[k] = v; if (k === "labels") return; if (k === "storms") return buildStorms(); if (k === "contours") return buildContours(); if (k === "scalar") return paintOverlay(); await refresh(); },
       setStorms(list) { st.storms_ = list; buildStorms(); }, centre: () => viewCentre(), get: (k) => st[k], setForecast, select() {}, setTowns() {},
     };

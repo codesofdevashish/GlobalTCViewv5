@@ -531,3 +531,20 @@ body[data-view="map"] .guide-fab { top: 1rem; right: calc(1rem + 2.4rem + .7rem)
 .cu .maplibregl-ctrl-attrib { font-size: 10px; } .cu-pop .maplibregl-popup-content { font: .8rem/1.4 var(--body); color: #13202e; } .cu-pop p { margin: .1rem 0; }
 body.cu-on .mapview .wx-time { display: none; }
 @media (max-width: 760px) { .cu-bar { top: auto; bottom: 120px; gap: .2rem; } .cu-bar button { padding: .34rem .55rem; font-size: .72rem; } .cu-bar button[data-a="box"] span { display: none; } .cu .maplibregl-ctrl-top-right { top: 60px; } .cu .maplibregl-ctrl-bottom-left { bottom: 170px; } }
+/* globe terrain: a daytime sky behind the horizon when tilted close in, and the tilt buttons */
+#wx3d { --sky: 0; }
+#wx3d::before { content: ""; position: absolute; inset: 0; opacity: var(--sky); background: linear-gradient(#3b78c9 0%, #79aee6 42%, #d8e7f4 70%, #e9eff4 100%); pointer-events: none; }
+.wx3d-tilt { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); z-index: 3; display: grid; gap: 6px; }
+.wx3d-tilt[hidden] { display: none; }
+.wx3d-tilt button { width: 38px; height: 38px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .25); background: rgba(6, 18, 32, .78); color: #e8f0f7; font-size: 1.05rem; cursor: pointer; }
+.wx3d-tilt button:hover { background: rgba(30, 60, 95, .9); } .wx3d-tilt button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 760px) { .wx3d-tilt { top: 38%; right: 8px; } .wx3d-tilt button { width: 40px; height: 40px; } }
+/* Learn: equatorial wave time-longitude plot */
+.hov .hov-tabs { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .5rem; }
+.hov .hov-tabs button { padding: .3rem .7rem; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--ink); font: 600 .8rem var(--body); cursor: pointer; }
+.hov .hov-tabs button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.hov .hov-tabs button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.hov-plot { position: relative; } .hov-cv { display: block; width: 100%; }
+.hov-msg { margin: 0; padding: 2rem 1rem; text-align: center; color: var(--ink-2); font-size: .88rem; } .hov-msg[hidden] { display: none; }
+.hov figcaption { margin-top: .4rem; font-size: .8rem; color: var(--ink-2); line-height: 1.45; }
+#fig-waves svg text { font-size: 12px; }
