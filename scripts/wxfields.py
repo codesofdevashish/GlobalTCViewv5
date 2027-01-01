@@ -6,6 +6,7 @@ Only the needed messages are fetched with the .idx byte index (NOMADS, then the 
 Files (one byte per grid point; value = lo + b/254 * (hi - lo); 255 = missing; fixed ranges so time steps compare):
   public/data/wx/meta.json          times, levels, field lists and ranges
   public/data/wx/t<i>_sfc.bin       mslp, pwat, sst, u10, v10, cape, rain6 (6-hour rain; forecasts only)
+  public/data/wx/t<i>_sfa.bin       mslp, u10, v10 only: loaded first so the map draws quickly; the full file follows
   public/data/wx/t<i>_l<p>.bin      u, v, hgt, rh, tmp at p hPa
   public/data/wx/t<i>_3d_<r>_<c>.bin  for the optional 3D view: u, v, w, rh at the 10 heights of D3_LEVELS, then sst and land,
                                     on a 31 x 31 tile of 30 x 30 degrees (row r from 90 N, column c from 0 E; south to north, west to east).
@@ -26,6 +27,7 @@ D3_SFC = [("sst", -2.0, 34.0), ("land", 0.0, 1.0)]
 SOURCES = ["https://noaa-gfs-bdp-pds.s3.amazonaws.com", "https://nomads.ncep.noaa.gov/pub/data/nccf/com/gfs/prod"]   # NOAA's AWS mirror first: no throttling
 _BLOCKED = set()                                     # servers that redirected or throttled us: skipped for the rest of the run
 NY, NX = 181, 360
+SFA = ["mslp", "u10", "v10"]                       # t<i>_sfa.bin: the few surface fields the map's first view needs (about 190 kB)
 SFC = ["mslp", "pwat", "sst", "u10", "v10", "cape", "rain6", "hs", "wu", "wv", "cu", "cv", "sss", "t2", "rh2", "mjo", "kel", "er", "mrg", "cw300", "cw200"]
 LEV = ["u", "v", "hgt", "rh", "tmp", "w"]                                  # w: vertical motion omega (Pa/s, negative = rising)
 HGT_R = {1000: (-500, 500), 850: (900, 1700), 700: (2300, 3300), 500: (4600, 6000), 300: (8000, 9900), 200: (10400, 12700)}
@@ -273,6 +275,8 @@ def write_time(fields, i, out):
     sfc.update(cw300=cw.get(300, miss), cw200=cw.get(200, miss))
     blob = b"".join(_q(sfc[k], *RANGES[k], mask=(land | (sfc["sst"] < -2.5)) if k == "sst" else None) for k in SFC)
     open(os.path.join(out, f"t{i}_sfc.bin"), "wb").write(blob)
+    n1 = NY * NX                                                                  # each field is one byte per grid point, in SFC order
+    open(os.path.join(out, f"t{i}_sfa.bin"), "wb").write(b"".join(blob[SFC.index(k) * n1:(SFC.index(k) + 1) * n1] for k in SFA))
     try: write_3d_tiles(g, sfc["sst"], land, i, out)
     except Exception as e: print(f"::warning::3D tiles skipped for step {i} ({type(e).__name__}: {e})")
     for p in LEVELS:
@@ -383,7 +387,7 @@ def build(public, latest=None, sess=None):
         except Exception as e:
             print(f"::warning::weather fields: step {off:+d} h failed ({type(e).__name__}: {e})")
     meta = dict(cycle=cyc0.strftime("%Y-%m-%dT%H:%MZ"), times=times, now=[t["offset_h"] for t in times].index(0) if any(t["offset_h"] == 0 for t in times) else 0,
-                levels=LEVELS, sfc=SFC, lev=LEV, grid=dict(ny=NY, nx=NX, lat0=90, lon0=0, d=1),
+                levels=LEVELS, sfc=SFC, sfa=SFA, lev=LEV, grid=dict(ny=NY, nx=NX, lat0=90, lon0=0, d=1),
                 ranges=dict({k: list(v) for k, v in RANGES.items()}, **{f"hgt{p}": list(HGT_R[p]) for p in LEVELS}, **{f"tmp{p}": list(TMP_R[p]) for p in LEVELS}),
                 source="NOAA GFS 1-degree analyses and forecasts", format="bin-v2",
                 d3=dict(levels=D3_LEVELS, tile=D3_TILE, n=D3_N, rows=NY // D3_TILE, cols=NX // D3_TILE,

@@ -107,7 +107,7 @@ def build(public, sess=None):
         except Exception as e:
             print(f"::warning::ECMWF: step +{step} h failed ({type(e).__name__}: {e})")
     if not times: return None
-    meta = dict(cycle=run.strftime("%Y-%m-%dT%H:%MZ"), times=times, now=0, levels=PL, sfc=W.SFC, lev=W.LEV, grid=dict(ny=W.NY, nx=W.NX, lat0=90, lon0=0, d=1),
+    meta = dict(cycle=run.strftime("%Y-%m-%dT%H:%MZ"), times=times, now=0, levels=PL, sfc=W.SFC, sfa=W.SFA, lev=W.LEV, grid=dict(ny=W.NY, nx=W.NX, lat0=90, lon0=0, d=1),
                 ranges=dict({k: list(v) for k, v in W.RANGES.items()}, **{f"hgt{p}": list(W.HGT_R[p]) for p in PL}, **{f"tmp{p}": list(W.TMP_R[p]) for p in PL}),
                 source="ECMWF IFS open data (CC BY 4.0)", model="ECMWF", format="bin-v2")
     json.dump(meta, open(os.path.join(out, "meta.json"), "w"))
