@@ -12,7 +12,7 @@
     "sub.inv1": "One more developing system is being watched and could become a cyclone.",
     "sub.invN": "{n} more developing systems are being watched and could become cyclones.",
     "updated": "Updated {t} from NOAA's GFS model and the latest official advisories.",
-    "empty": "Nothing to show today. Past storms are in Storm analysis, under Archive.",
+    "empty": "Nothing to show today. Past storms are in Storm analysis, under Archive.", "empty.go": "See recent storms",
     "where.ocean": "over the open ocean", "where.fmt": "{d} {dir} of {town}, {country}",
     "dir.north": "north", "dir.north-east": "north-east", "dir.east": "east", "dir.south-east": "south-east",
     "dir.south": "south", "dir.south-west": "south-west", "dir.west": "west", "dir.north-west": "north-west",
@@ -41,7 +41,7 @@
     "rd.surface": "Near the surface", "rd.at": "At {p} hPa ({info})", "rd.wind": "wind {v} km/h from the {dir}", "rd.rh": "humidity {v}%", "rd.hgt": "level height {v} m",
     "rd.nowind": "No wind data here.", "rd.mslp": "sea-level pressure {v} hPa", "rd.pwat": "water vapour {v} mm", "rd.sst": "sea temperature {v} °C", "rd.warm": " (warm enough for cyclones)",
     "v.3d": "3D globe", "v.2d": "Flat map", "v.stack": "All heights at once (3D vortex)", "v.2donly": "Circulation overlays are shown on the flat map.",
-    "tm.now": "Now", "tm.yday": "Yesterday", "tm.ago": "{n} days ago", "tm.in1": "In 1 day", "tm.in": "In {n} days", "tm.fc": "forecast", "tm.an": "analysis",
+    "tm.now": "Now", "tm.yday": "Yesterday", "tm.ago": "{n} days ago", "tm.in1": "In 1 day", "tm.in": "In {n} days", "tm.fc": "forecast", "tm.an": "analysis", "ly.all": "All layers",
     "rd.tmp": "temperature {v} °C", "rd.vort": "vorticity {v} ×10⁻⁵ s⁻¹", "rd.cape": "thunderstorm energy (CAPE) {v} J/kg", "rd.rain": "rain {v} mm in 6 h",
     "lg.tmp": "Temperature at this height", "lg.vort": "Spin of the air (relative vorticity). Red spins anticlockwise, like Northern Hemisphere lows",
     "lg.shear": "Wind shear between 850 and 200 hPa. Under about 10 m/s favours cyclones", "lg.cape": "Thunderstorm energy (CAPE)", "lg.rain": "Rain in the 6 hours before this time (forecasts only)",
@@ -59,7 +59,7 @@
     "ft.2": "Atmosphere and ocean", "ft.2s": "Winds, rain, sea temperature, waves and currents in 3D.",
     "ft.3": "Forecasts and ensembles", "ft.3s": "Where a storm may go, from the 31 runs of NOAA's ensemble.",
     "ft.4": "Storm impacts and exposure", "ft.4s": "Who and what lies in the path: people, towns and coasts.",
-    "ex.h": "Explore the Earth system", "ex.all": "All map layers", "ex.tc": "Tropical cyclones", "ex.wind": "Wind fields", "ex.cur": "Ocean currents",
+    "ex.h": "Explore the Earth system", "an.start": "Pick a storm on the left. Its strength and surroundings are on the right; the views in the middle show its track, 3D structure and impacts.", "an.past": "Past storms", "an.season": "Season", "an.archive": "Archive", "an.how": "How it works", "an.guide": "Reading the 3D view", "an.method": "Impact method", "an.about": "About", "an.world": "World", "an.track": "Track and forecast", "an.3d": "3D structure", "an.impact": "Impacts", "an.compare": "Compare storms", "an.now": "The storm now", "an.env": "Its surroundings (from GFS)", "stl.track": "Tracks and forecasts", "stl.3d": "3D structure", "stl.impact": "Impacts", "ex.all": "All map layers", "ex.tc": "Tropical cyclones", "ex.wind": "Wind fields", "ex.cur": "Ocean currents",
     "ex.eqw": "Equatorial waves", "ex.sea": "Ocean waves", "ex.con": "Contrails", "tr.open": "Open data, open source, no sign-up", "tr.iith": "Developed at IIT Hyderabad",
     "ly.cw": "Contrail warming, 0–4 (CoCiP)", "lg.cw": "Contrail warming at {p} hPa, {info}",
     "lg.cw04": "0 no significant warming · 1 light · 2 moderate · 3 strong · 4 severe",
@@ -113,7 +113,7 @@
     "lg.speed": "Wind speed", 
     "lg.monowaves": "White moving lines: the direction waves travel.", "lg.monocur": "White moving lines: ocean surface currents (sped up to be visible).",
     "ly.copied": "Link copied",
-    "gl.storms": "Active storms", "d3.open": "3D clouds and sky here", "d3.deep": "Zoom in on the globe to go to the close-up map", "cu.open": "Close-up map: terrain, streets, buildings", "tr.globe": "Realistic terrain when zoomed in (tilt with right-drag or two fingers)", "d3.note": "The close-up map shows real terrain, streets, place names and 3D buildings with this map's weather on top. The 3D box shows the clouds in 3D, where you can also stand on the ground and look at the sky. Each loads only when opened.", "gl.year": "Storms in {y}", "gl.upd": "Last update", "gl.strongest": "Strongest now", "gl.phase": "phase {n}", "gl.weak": "weak",
+    "gl.storms": "Active storms", "d3.open": "3D clouds and sky here", "d3.deep": "Zooming in opens the close-up map", "cu.open": "Close-up map: terrain, streets, buildings", "tr.globe": "Terrain when zoomed in", "d3.more": "More 3D views", "d3.note": "The close-up map shows real terrain, streets, place names and 3D buildings with this map's weather on top. The 3D box shows the clouds in 3D, where you can also stand on the ground and look at the sky. Each loads only when opened.", "gl.year": "Storms in {y}", "gl.upd": "Last update", "gl.strongest": "Strongest now", "gl.phase": "phase {n}", "gl.weak": "weak",
     "lg.hs": "Significant wave height (NOAA WaveWatch III)", "lg.curspd": "Ocean surface current speed (NOAA RTOFS)", "lg.flwaves": "Moving lines: direction waves travel, coloured by wave height",
     "lg.flcur": "Moving lines: ocean surface currents (sped up to be visible), coloured by speed", "rd.hs": "waves {v} m, travelling {dir}", "rd.cur": "current {v} m/s towards the {dir}",
     "oc.h": "Ocean currents and gyres", "oc.p": "Winds drive five great loops of surface currents, the gyres: clockwise in the Northern Hemisphere and anticlockwise in the Southern. On their western sides run fast, warm currents carrying tropical heat poleward (red: Gulf Stream, Kuroshio, Agulhas, Brazil, East Australian); on their eastern sides, slower cold currents flow towards the equator (blue: Canary, California, Benguela, Humboldt) with upwelling of cold, nutrient-rich water. Cold currents from the poles, like the Labrador and Oyashio, meet the warm ones. In the Indian Ocean the monsoon reverses the Somali Current twice a year. Warm currents can feed cyclones; a storm's own winds also mix and cool the sea behind it. Choose “Ocean surface currents” under Moving lines to see today's flow from NOAA's ocean model.",
@@ -148,7 +148,7 @@
     "head.one": "एक उष्णकटिबंधीय चक्रवात सक्रिय है: {name}, एक {cls}, {where}।",
     "head.many": "{n} उष्णकटिबंधीय चक्रवात सक्रिय हैं। सबसे शक्तिशाली {name} है, {where}।",
     "sub.inv1": "एक और विकसित हो रहे तंत्र पर नज़र रखी जा रही है, जो चक्रवात बन सकता है।", "sub.invN": "{n} और विकसित हो रहे तंत्रों पर नज़र रखी जा रही है, जो चक्रवात बन सकते हैं।",
-    "updated": "{t} को NOAA के GFS मॉडल और नवीनतम आधिकारिक सूचनाओं से अपडेट किया गया।", "empty": "आज दिखाने के लिए कुछ नहीं है। पुराने तूफ़ान तूफ़ान विश्लेषण के संग्रह में हैं।",
+    "updated": "{t} को NOAA के GFS मॉडल और नवीनतम आधिकारिक सूचनाओं से अपडेट किया गया।", "empty": "आज दिखाने के लिए कुछ नहीं है। पुराने तूफ़ान तूफ़ान विश्लेषण के संग्रह में हैं।", "empty.go": "हाल के तूफ़ान देखें",
     "where.ocean": "खुले समुद्र के ऊपर", "where.fmt": "{town}, {country} से {d} {dir} में",
     "dir.north": "उत्तर", "dir.north-east": "उत्तर-पूर्व", "dir.east": "पूर्व", "dir.south-east": "दक्षिण-पूर्व", "dir.south": "दक्षिण", "dir.south-west": "दक्षिण-पश्चिम", "dir.west": "पश्चिम", "dir.north-west": "उत्तर-पश्चिम",
     "mv.still": "लगभग स्थिर", "mv.fmt": "{dir} की ओर {v} किमी/घंटा की गति से बढ़ रहा है", "sw.rapid": " और तेज़ी से शक्तिशाली हो रहा है", "sw.up": " और शक्तिशाली हो रहा है", "sw.down": " और कमज़ोर हो रहा है",
@@ -176,7 +176,7 @@
     "rd.surface": "सतह के पास", "rd.at": "{p} hPa पर ({info})", "rd.wind": "{dir} से {v} किमी/घंटा हवा", "rd.rh": "आर्द्रता {v}%", "rd.hgt": "स्तर की ऊँचाई {v} मी",
     "rd.nowind": "यहाँ हवा का डेटा नहीं है।", "rd.mslp": "समुद्र-तल दबाव {v} hPa", "rd.pwat": "जलवाष्प {v} मिमी", "rd.sst": "समुद्र का तापमान {v} °C", "rd.warm": " (चक्रवात के लिए पर्याप्त गर्म)",
 "ly.tmp": "इस ऊँचाई पर तापमान", "ly.vort": "हवा का घूमना (वॉर्टिसिटी)", "ly.shear": "पवन अपरूपण (शियर), 850–200 hPa", "ly.cape": "आँधी-तूफ़ान की ऊर्जा (CAPE)", "ly.rain": "6 घंटे की बारिश (पूर्वानुमान)",
-    "tm.now": "अभी", "tm.yday": "कल (बीता हुआ)", "tm.ago": "{n} दिन पहले", "tm.in1": "1 दिन बाद", "tm.in": "{n} दिन बाद", "tm.fc": "पूर्वानुमान", "tm.an": "विश्लेषण",
+    "tm.now": "अभी", "tm.yday": "कल (बीता हुआ)", "tm.ago": "{n} दिन पहले", "tm.in1": "1 दिन बाद", "tm.in": "{n} दिन बाद", "tm.fc": "पूर्वानुमान", "tm.an": "विश्लेषण", "ly.all": "सभी परतें",
     "rd.tmp": "तापमान {v} °C", "rd.vort": "वॉर्टिसिटी {v} ×10⁻⁵ s⁻¹", "rd.cape": "आँधी-तूफ़ान की ऊर्जा (CAPE) {v} J/kg", "rd.rain": "6 घंटे में {v} मिमी बारिश",
     "lg.tmp": "इस ऊँचाई पर तापमान", "lg.vort": "हवा का घूमना (सापेक्ष वॉर्टिसिटी)। लाल: वामावर्त, उत्तरी गोलार्ध के निम्न दबाव की तरह",
     "lg.shear": "850 और 200 hPa के बीच पवन अपरूपण। लगभग 10 m/s से कम चक्रवात के लिए अनुकूल", "lg.cape": "आँधी-तूफ़ान की ऊर्जा (CAPE)", "lg.rain": "इस समय से पहले के 6 घंटों में बारिश (केवल पूर्वानुमान)",
@@ -194,7 +194,7 @@
     "ft.2": "वायुमंडल और महासागर", "ft.2s": "हवाएँ, बारिश, समुद्र का तापमान, लहरें और धाराएँ 3D में।",
     "ft.3": "पूर्वानुमान और एन्सेम्बल", "ft.3s": "तूफ़ान कहाँ जा सकता है, NOAA एन्सेम्बल के 31 रन से।",
     "ft.4": "तूफ़ान का असर और जोखिम", "ft.4s": "रास्ते में कौन और क्या है: लोग, शहर और तट।",
-    "ex.h": "पृथ्वी प्रणाली को देखें", "ex.all": "सभी मैप परतें", "ex.tc": "उष्णकटिबंधीय चक्रवात", "ex.wind": "हवा का क्षेत्र", "ex.cur": "समुद्री धाराएँ",
+    "ex.h": "पृथ्वी प्रणाली को देखें", "an.start": "बाईं ओर कोई तूफ़ान चुनें। उसकी ताक़त और आसपास की परिस्थितियाँ दाईं ओर हैं; बीच के दृश्य उसका रास्ता, 3D संरचना और प्रभाव दिखाते हैं।", "an.past": "पुराने तूफ़ान", "an.season": "मौसम", "an.archive": "संग्रह", "an.how": "यह कैसे काम करता है", "an.guide": "3D दृश्य कैसे पढ़ें", "an.method": "प्रभाव की विधि", "an.about": "परिचय", "an.world": "दुनिया", "an.track": "रास्ता और पूर्वानुमान", "an.3d": "3D संरचना", "an.impact": "प्रभाव", "an.compare": "तूफ़ानों की तुलना", "an.now": "तूफ़ान अभी", "an.env": "आसपास की परिस्थितियाँ (GFS से)", "stl.track": "रास्ते और पूर्वानुमान", "stl.3d": "3D संरचना", "stl.impact": "प्रभाव", "ex.all": "सभी मैप परतें", "ex.tc": "उष्णकटिबंधीय चक्रवात", "ex.wind": "हवा का क्षेत्र", "ex.cur": "समुद्री धाराएँ",
     "ex.eqw": "भूमध्यरेखीय तरंगें", "ex.sea": "समुद्री लहरें", "ex.con": "कॉन्ट्रेल", "tr.open": "खुला डेटा, खुला सोर्स, कोई साइन-अप नहीं", "tr.iith": "IIT हैदराबाद में विकसित",
     "ly.cw": "कॉन्ट्रेल से गर्मी, 0–4 (CoCiP)", "lg.cw": "{p} hPa पर कॉन्ट्रेल से गर्मी, {info}",
     "lg.cw04": "0 कोई ख़ास गर्मी नहीं · 1 हल्की · 2 मध्यम · 3 तेज़ · 4 बहुत तेज़",
@@ -297,7 +297,7 @@
     "learn.lede": "चक्रवात कैसे बनते, तेज़ होते और नुकसान करते हैं, इस साइट का हर दृश्य कैसे पढ़ें, और मॉडल क्या बता सकते हैं और क्या नहीं, इसकी छोटी व्याख्याएँ। हर एक आज के लाइव मानचित्र से जुड़ी है, साथ में एक प्रयोगशाला भी है। विस्तृत पाठ अभी अंग्रेज़ी में है।",
     "toc.9": "तीव्र सघनता (RI)", "toc.10": "MJO और भूमध्यरेखीय तरंगें", "toc.11": "3D तूफ़ान कैसे पढ़ें", "toc.12": "पूर्वानुमान और अनिश्चितता", "toc.13": "कॉन्ट्रेल और जलवायु", "toc.14": "मॉडल क्या नहीं कर सकते",
     "learn.h8": "तीव्र सघनता: जब तूफ़ान अचानक बढ़ता है", "learn.h9": "MJO और भूमध्यरेखीय तरंगें: उष्णकटिबंध की धड़कन", "learn.h10": "3D तूफ़ान दृश्य कैसे पढ़ें", "learn.h11": "पूर्वानुमान और अनिश्चितता", "learn.h12": "कॉन्ट्रेल और जलवायु", "learn.h13": "इस साइट के मॉडल क्या कर सकते हैं और क्या नहीं",
-    "gl.storms": "सक्रिय तूफ़ान", "d3.open": "यहाँ 3D बादल और आसमान", "d3.deep": "ग्लोब पर ज़ूम करके नज़दीकी मानचित्र पर जाएँ", "cu.open": "नज़दीकी मानचित्र: भू-भाग, सड़कें, इमारतें", "tr.globe": "ज़ूम करने पर असली जैसा भू-भाग (राइट-ड्रैग या दो उँगलियों से झुकाएँ)",
+    "gl.storms": "सक्रिय तूफ़ान", "d3.open": "यहाँ 3D बादल और आसमान", "d3.deep": "ज़ूम करने पर नज़दीकी मानचित्र खुले", "cu.open": "नज़दीकी मानचित्र: भू-भाग, सड़कें, इमारतें", "tr.globe": "ज़ूम करने पर भू-भाग", "d3.more": "और 3D दृश्य",
     "cu.aria": "भू-भाग, इमारतों और मौसम वाला नज़दीकी मानचित्र", "cu.tools": "नज़दीकी मानचित्र", "cu.globe": "ग्लोब पर लौटें", "cu.sat": "उपग्रह चित्र", "cu.wx": "मौसम", "cu.box": "3D बादल",
     "cu.loading": "नज़दीकी मानचित्र खुल रहा है…", "cu.fail": "नज़दीकी मानचित्र यहाँ शुरू नहीं हो सका। ग्लोब पर लौट रहे हैं…", "cu.near": "{p} से {d} किमी", "cu.elev": "समुद्र तल से {h} मीटर ऊपर", "cu.depth": "समुद्र", "d3.at": "{p} में", "d3.near": "{p} से {d} किमी {dir}", "d3.title2": "{p}, {q} के आसपास 3D वायुमंडल", "d3.note": "नज़दीकी मानचित्र असली भू-भाग, सड़कें, जगहों के नाम और 3D इमारतें दिखाता है, ऊपर इसी मानचित्र का मौसम। 3D बॉक्स बादलों को 3D में दिखाता है, जहाँ आप ज़मीन पर खड़े होकर आसमान भी देख सकते हैं। हर एक खोलने पर ही लोड होता है।",
     "d3.play": "चलाएँ", "d3.now": "अभी", "d3.ago": "{n} घंटे पहले", "d3.ahead": "+{n} घंटे", "d3.fc": "पूर्वानुमान", "d3.n": "उ", "d3.s": "द", "d3.e": "पू", "d3.w": "प",
@@ -333,10 +333,7 @@
   }
   function apply() {
     document.documentElement.lang = lang;
-    if (FONTS[lang] && !document.getElementById(`font-${lang}`)) {
-      const l = Object.assign(document.createElement("link"), { id: `font-${lang}`, rel: "stylesheet", href: `https://fonts.googleapis.com/css2?family=${FONTS[lang]}&display=swap` });
-      document.head.append(l);
-    }
+    // fonts for every language are served from this site (polish.css); nothing is fetched from Google
     for (const el of document.querySelectorAll("[data-i18n]")) { if (!ORIG.has(el)) ORIG.set(el, el.textContent); const k = el.dataset.i18n; el.textContent = lang === "en" ? ORIG.get(el) : t(k, {}, ORIG.get(el)); }
     for (const el of document.querySelectorAll("[data-i18n-html]")) { if (!ORIG.has(el)) ORIG.set(el, el.innerHTML); const k = el.dataset.i18nHtml; el.innerHTML = lang === "en" || !(DICT[lang] || {})[k] ? ORIG.get(el) : DICT[lang][k]; }
     for (const el of document.querySelectorAll("[data-i18n-ph]")) { const a = `ph:${el.dataset.i18nPh}`; if (!ORIG.has(a)) ORIG.set(a, el.placeholder); el.placeholder = lang === "en" ? ORIG.get(a) : t(el.dataset.i18nPh, {}, ORIG.get(a)); }

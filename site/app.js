@@ -142,18 +142,42 @@
     onSelect: (k) => { const s = ALL.find((x) => x.key === k); if (s) select(s, { keepTime: true }); },
     onSpin: (on) => { const b = $("#e-spin"); b.setAttribute("aria-pressed", String(on)); b.textContent = on ? "Stop spinning" : "Spin"; } };
   let EARTH = null;
-  if (window.EarthHD && window.Cesium) { $("#cesium").hidden = false; EARTH = window.EarthHD.create($("#cesium"), earthOpts); if (!EARTH) $("#cesium").hidden = true; }
-  if (EARTH) {                                     // high-resolution NASA imagery
-    $("#earth-canvas").hidden = true; $("#earth-labels").hidden = true; $("#base-pick").hidden = false;
-    set("#globe-note", "Drag to turn, scroll to zoom. Imagery: NASA GIBS (VIIRS of the chosen day or Blue Marble).");
+  const GLOBE_NOTE = "Drag to turn, scroll to zoom. Imagery: NASA GIBS (VIIRS of the chosen day or Blue Marble).";
+  function hdControls() {                          // base imagery buttons of the high-resolution globe
+    set("#globe-note", GLOBE_NOTE);
     $$("#base-pick button").forEach((b) => b.addEventListener("click", () => { EARTH.setBase(b.dataset.base);
       for (const x of $$("#base-pick button")) x.setAttribute("aria-pressed", String(x === b));
       const lon = SEL ? SEL.lon : 0, sat = EARTH.irFor ? EARTH.irFor(lon) : "himawari";
       set("#globe-note", b.dataset.base === "ir" ? (sat ? `Latest infrared from ${sat === "himawari" ? "Himawari (JMA)" : sat === "goes_west" ? "GOES-West (NOAA)" : "GOES-East (NOAA)"} via NASA GIBS. Cold (white) cloud tops are deep convection.`
         : "No free geostationary infrared covers this longitude (the western Indian Ocean and Africa); showing Himawari's edge.")
-        : "Drag to turn, scroll to zoom. Imagery: NASA GIBS (VIIRS of the chosen day or Blue Marble)."); }));
-  } else if (window.Earth) EARTH = window.Earth.create($("#earth-canvas"), earthOpts);
+        : GLOBE_NOTE); }));
+  }
+  if (window.Earth) EARTH = window.Earth.create($("#earth-canvas"), earthOpts);     // the light globe: ready at once on every device
   window.__earth = EARTH;
+  // Computers: the high-resolution Cesium globe (several MB) is fetched only when the storm globe is first shown, in the
+  // background, and then takes over from the light globe. The rest of the site never waits for it.
+  let HD_TRY = false;
+  function upgradeHD() {
+    if (HD_TRY || !window.EarthHD || innerWidth <= 900 || (window.matchMedia && matchMedia("(pointer: coarse)").matches)) return;
+    HD_TRY = true;
+    const hid = {}; for (const n of ["define", "exports", "module"]) { try { if (n in window) { hid[n] = window[n]; window[n] = undefined; } } catch (e) { /* read-only */ } }
+    const back = () => { for (const n in hid) { try { window[n] = hid[n]; } catch (e) { /* read-only */ } } };
+    const sc = document.createElement("script"); sc.async = true; sc.src = `${window.CESIUM_BASE_URL}Cesium.js`;
+    sc.onerror = back;
+    document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: `${window.CESIUM_BASE_URL}Widgets/widgets.css` }));
+    sc.onload = () => {
+      back(); if (!window.Cesium) return;
+      $("#cesium").hidden = false; const hd = window.EarthHD.create($("#cesium"), earthOpts);
+      if (!hd) { $("#cesium").hidden = true; return; }
+      EARTH = hd; window.__earth = hd;
+      $("#earth-canvas").hidden = true; $("#earth-labels").hidden = true; $("#base-pick").hidden = false; hdControls();
+      globeStorms(); if (EARTH.setForecast) EARTH.setForecast(fcForGlobe());
+      if (EARTH.setIR && CLIMO && CLIMO.satellite && Object.keys(CLIMO.satellite).length) { $("#base-ir").hidden = false; EARTH.setIR(CLIMO.satellite); }
+      if (SEL) { const p = at(SEL, T); if (p) EARTH.focus(p.lat, p.lon, 1); setTime(T); }
+    };
+    document.head.append(sc);
+  }
+  if ($("#pane-globe") && window.IntersectionObserver) new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) upgradeHD(); }).observe($("#pane-globe"));
   if (EARTH) {
     $("#e-in").addEventListener("click", () => EARTH.zoomIn()); $("#e-out").addEventListener("click", () => EARTH.zoomOut());
     $("#e-reset").addEventListener("click", () => { if (SEL) { const p = at(SEL, T); if (p) EARTH.focus(p.lat, p.lon, 900); } });
@@ -317,7 +341,11 @@
     if (s.ri) tags.append(el("span", { class: "tag ri", text: "Rapid intensification" }));
     const pinned = PINS.includes(s.key); $("#pin").setAttribute("aria-pressed", String(pinned)); $("#pin").textContent = pinned ? "★ Pinned" : "☆ Pin";
     const mt = $("#metrics"); mt.textContent = "";
-    for (const M_ of METRICS) mt.append(el("div", { class: "metric", "data-m": M_.id }, [el("span", { text: M_.name }), el("b", { text: "—" })]));
+    const tr = (k, en) => (window.I18N && window.I18N.t ? window.I18N.t(k, {}, en) : en);       // the tiles in two groups: the storm now, then its surroundings
+    METRICS.forEach((M_, i) => {
+      if (i === 0) mt.append(el("p", { class: "m-sub", text: tr("an.now", "The storm now") }));
+      else if (M_.env && !METRICS[i - 1].env) mt.append(el("p", { class: "m-sub", text: tr("an.env", "Its surroundings (from GFS)") }));
+      mt.append(el("div", { class: "metric", "data-m": M_.id }, [el("span", { text: M_.name }), el("b", { text: "—" })])); });
     const story = s.story || [], sum = $("#itab-summary"); sum.textContent = "";
     if (story.length) story.forEach((p) => sum.append(el("p", { text: p }))); else sum.append(el("p", { class: "muted", text: "A written summary appears after the next daily update." }));
     const files = $("#itab-files"); files.textContent = "";
@@ -358,9 +386,9 @@
       const M_ = METRICS.find((x) => x.id === card.dataset.m); if (!M_) continue;
       const b = card.querySelector("b"); b.className = "";
       if (card._cur) { const x = card._cur.X(Math.min(Math.max(T, card._cur.t0), card._cur.t1)); card._cur.cur.setAttribute("x1", x); card._cur.cur.setAttribute("x2", x); }
-      if (M_.text) { b.textContent = M_.text(T); continue; }
+      if (M_.text) { b.textContent = M_.text(T); if (b.textContent === "n/a") b.className = "na"; continue; }
       const v = M_.env ? envVal(M_.id, T) : M_.val(T);
-      if (v === null || v === undefined || !isFinite(v)) { b.textContent = M_.env ? (ENV && ENV.s === SEL ? "outside video" : "n/a") : "n/a"; continue; }
+      if (v === null || v === undefined || !isFinite(v)) { b.textContent = M_.env ? (ENV && ENV.s === SEL ? "outside video" : "n/a") : "n/a"; b.className = "na"; continue; }
       b.textContent = `${M_.sign && v > 0 ? "+" : ""}${M_.dp ? v.toFixed(M_.dp) : Math.round(v)} ${M_.unit}`;
       if (M_.good) { const g = M_.good(v); if (g) b.classList.add(g); }
     }
@@ -821,7 +849,7 @@
     if (name !== "flow") video.pause();
     flowView();
     if (name !== "compare") { $("#cmp-va").pause(); $("#cmp-vb").pause(); }
-    if (name === "map") { M.s = null; drawMap(); }
+    if (name === "map") { land50(); M.s = null; drawMap(); }
     if (name === "compare") setupCompare(true);
     if (name === "impact") { IMP.geo = null; drawImpact(); }
     if (SEL) setTime(T);
@@ -1038,8 +1066,13 @@
   };
 
   // ================================================================== LOAD
-  const land = (f) => fetch(`vendor/${f}`).then((r) => r.json()).then((t) => topojson.feature(t, t.objects.land)).catch(() => null);
+  const topo = (u) => { const C = (window.__topo = window.__topo || {});            // shared with the live map: each file downloads once
+    return C[u] || (C[u] = fetch(u).then((r) => { if (!r.ok) throw new Error(u); return r.json(); }).catch((e) => { delete C[u]; throw e; })); };
+  const land = (f) => topo(`vendor/${f}`).then((t) => topojson.feature(t, t.objects.land)).catch(() => null);
   land("land-110m.json").then((g) => { LAND110 = g; if (STAGE === "map") drawMap(); });
+  var L50 = null;                                  // the sharper coastline only for the track map (or once the page is idle)
+  function land50() { if (!L50) L50 = land("land-50m.json").then((g) => { if (g) { LAND50 = g; if (STAGE === "map") drawMap(); } }); }
+  window.addEventListener("load", () => setTimeout(land50, 6000), { once: true });
   fetch(`data/storms.json?t=${Date.now()}`)
     .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
     .then((d) => {
@@ -1057,7 +1090,7 @@
       if (first) select(first, { instant: true });
       else { set("#i-name", "No storms yet"); $("#itab-summary").append(el("p", { text: "Run the daily workflow once to build the storm list." })); }
       setStage(["globe", "flow", "map", "compare", "impact"].includes(view) ? view : STAGE);
-      land("land-50m.json").then((g) => { if (g) { LAND50 = g; if (STAGE === "map") drawMap(); } });
+      if (STAGE === "map") land50();
     })
     .catch((err) => { console.error(err); set("#status", "The storm list could not be loaded yet. It is created by the daily update."); });
 })();

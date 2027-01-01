@@ -24,7 +24,12 @@
 
     // ---- Earth, atmosphere rim, colour layer
     const earthMat = new T.MeshBasicMaterial({ color: 0xd2dade });
-    new T.TextureLoader().load(matchMedia("(max-width: 900px), (pointer: coarse)").matches ? "vendor/earth/day_2k.jpg" : "vendor/earth/day.jpg", (t) => { t.anisotropy = renderer.capabilities.getMaxAnisotropy(); earthMat.map = t; earthMat.needsUpdate = true; });
+    { const url = matchMedia("(max-width: 900px), (pointer: coarse)").matches ? "vendor/earth/day_2k.jpg" : "vendor/earth/day.jpg";
+      const use = (t) => { t.anisotropy = renderer.capabilities.getMaxAnisotropy(); earthMat.map = t; earthMat.needsUpdate = true; };
+      const pre = window.__early && window.__early.img;                           // already downloading since the page head
+      if (pre && pre.src.endsWith(url)) { const done = () => { const t = new T.Texture(pre); t.needsUpdate = true; use(t); };
+        if (pre.complete && pre.naturalWidth) done(); else { pre.addEventListener("load", done, { once: true }); pre.addEventListener("error", () => new T.TextureLoader().load(url, use), { once: true }); } }
+      else new T.TextureLoader().load(url, use); }
     const earth = new T.Mesh(new T.SphereGeometry(1, 128, 96), earthMat); earth.rotation.y = -Math.PI / 2; earth.renderOrder = 0; globe.add(earth);
     scene.add(new T.Mesh(new T.SphereGeometry(1.06, 64, 48), new T.ShaderMaterial({ side: T.BackSide, transparent: true, depthWrite: false, blending: T.AdditiveBlending,
       vertexShader: "varying vec3 n; void main(){ n = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }",
@@ -329,23 +334,35 @@
     setInterval(updateTerrain, 700);
 
     // ---- crisp vector coastlines over the Earth image
-    window.WxMap.landSet("50m").then((L) => {
-      if (!L) return; const pts = [];
+    const coastAt = (res) => window.WxMap.landSet(res).then((L) => {
+      if (!L || (res === "110m" && TER.coast && TER.coast.userData.res === "50m")) return; const pts = [];
       for (const line of L.coast.coordinates) for (let i = 1; i < line.length; i++) pts.push(...ll2v(line[i - 1][1], line[i - 1][0], 1.0012), ...ll2v(line[i][1], line[i][0], 1.0012));
       const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(pts, 3));
       const coastLines = new T.LineSegments(g, new T.LineBasicMaterial({ color: 0xe8f0f4, transparent: true, opacity: 0.7, depthWrite: false })); coastLines.renderOrder = 3; globe.add(coastLines);
+      coastLines.userData.res = res; if (TER.coast) { globe.remove(TER.coast); TER.coast.geometry.dispose(); TER.coast.material.dispose(); }
       TER.coast = coastLines;
     });
+    if (lite) { coastAt("110m"); setTimeout(() => coastAt("50m"), 5000); } else coastAt("50m");     // phones: the light outline first
     // ---- place names: most important first, no overlaps, hidden on the far side
     const lab = Object.assign(document.createElement("canvas"), { className: "wx3d-places" }); el.insertBefore(lab, labels);
-    const lctx = lab.getContext("2d"); let placeList = []; window.WxMap.places().then((p) => { placeList = p; });
+    const lctx = lab.getContext("2d"); let placeList = [], placeReq = 0, placeKey = "";
+    function wantPlaces(all) {                                // loaded only when shown; smaller towns only close in
+      if (st.labels === false || placeReq >= (all ? 2 : 1)) return; placeReq = all ? 2 : 1;
+      window.WxMap.places(all).then((p) => { if (p.length > placeList.length) { placeList = p; placeKey = ""; } });
+    }
     const pv = new T.Vector3(), camDir = new T.Vector3();
     function drawPlaces() {
       const w = el.clientWidth, h = el.clientHeight, dpr = Math.min(window.devicePixelRatio || 1, lite ? 1.5 : 2);
       if (lab.width !== Math.round(w * dpr) || lab.height !== Math.round(h * dpr)) { lab.width = Math.round(w * dpr); lab.height = Math.round(h * dpr); lab.style.width = `${w}px`; lab.style.height = `${h}px`; }
+      if (st.labels !== false) wantPlaces(false);
+      const e = camera.matrixWorld.elements, key = `${w}|${h}|${placeList.length}|${st.labels}|${window.I18N && window.I18N.lang}|${ter.visible}|${e.map((x) => x.toFixed(5)).join(",")}`;
+      if (key === placeKey) return; placeKey = key;            // redraw only when the view has changed
       lctx.setTransform(dpr, 0, 0, dpr, 0, 0); lctx.clearRect(0, 0, w, h); if (!placeList.length || st.labels === false) return;
       const d = curD, rpx = (h / 2) * Math.tan(Math.asin(Math.min(0.999, 1 / d))) / Math.tan(camera.fov * D / 2);
-      const z = Math.log2(2 * Math.PI * rpx / 256) + 0.9, boxes = []; let n = 0;
+      const z = Math.log2(2 * Math.PI * rpx / 256) + 0.3, boxes = [], max = lite ? 40 : 80; let n = 0;
+      { const o = el.getBoundingClientRect();                  // keep names out from under the legend and the Layers button
+        for (const q of document.querySelectorAll("#wx-legend, #ly-toggle")) { const r = q.getBoundingClientRect(); if (r.width) boxes.push([r.left - o.left, r.top - o.top, r.right - o.left, r.bottom - o.top]); } }
+      if (z > 5.6) wantPlaces(true);
       camDir.copy(camera.position).normalize();
       for (const p of placeList) {
         if (p[3] > z) break;
@@ -354,12 +371,12 @@
         pv.project(camera); const x = (pv.x * 0.5 + 0.5) * w, y = (-pv.y * 0.5 + 0.5) * h; if (x < 0 || y < 0 || x > w || y > h) continue;
         const name = window.WxMap.placeName(p), big = p[3] <= 3;
         lctx.font = `${big ? 600 : 500} ${big ? 13 : 12}px "IBM Plex Sans Condensed", "Arial Narrow", sans-serif`;
-        const tw = lctx.measureText(name).width + 8, b = [x - 3, y - 8, x + tw, y + 8];
+        const tw = lctx.measureText(name).width + 8, b = [x - 12, y - 14, x + tw + 10, y + 14];
         if (boxes.some((q) => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1])) continue; boxes.push(b);
         lctx.beginPath(); lctx.arc(x, y, big ? 2.6 : 2, 0, 2 * Math.PI); lctx.fillStyle = "#fff"; lctx.fill();
         lctx.lineJoin = "round"; lctx.lineWidth = 3; lctx.strokeStyle = "rgba(6,22,34,.85)"; lctx.textBaseline = "middle";
         lctx.strokeText(name, x + 5, y); lctx.fillStyle = big ? "#fff" : "#d7e3ea"; lctx.fillText(name, x + 5, y);
-        if (++n >= 220) break;
+        if (++n >= max) break;
       }
     }
 
@@ -422,7 +439,7 @@
       const r = canvas.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ndc, camera); const hit = ray.intersectObjects(ter.visible ? [fine, ter, earth].filter((m) => m.visible) : [earth], false)[0]; if (!hit) return;
       const p = globe.worldToLocal(hit.point.clone()).normalize(), lat = 90 - Math.acos(p.y) / D, lon = 90 - Math.atan2(p.z, p.x) / D;
-      const L = ((lon + 540) % 360) - 180; opts.onPick && opts.onPick(src.readout(L, lat));
+      const L = ((lon + 540) % 360) - 180; if (opts.onPick) (src.whenFull ? src.whenFull() : Promise.resolve()).then(() => opts.onPick(src.readout(L, lat)));
     }
     function focus(lon, lat, k) {
       if (k) dist = Math.max(1.6, Math.min(6, 3.4 / k));
@@ -460,6 +477,8 @@
     }
     let frameNo = 0;
     requestAnimationFrame(frame);
+    if (src.onFull) src.onFull(() => { if (!["speed", "rh", "none"].includes(st.scalar) || st.flow !== "wind") refresh().catch(() => {}); });   // the full surface file arrived
+
 
     async function refresh() {
       if (st.mode === "stack") { const L = src.data().meta ? src.data().meta.levels : []; for (const p of L) await src.levelData(p); }
@@ -472,7 +491,9 @@
       terrainInfo: () => { const G = TER.grid; let lo = Infinity, hi = -Infinity; if (G) for (const v of G.E) { if (v < lo) lo = v; if (v > hi) hi = v; }
         return { on: TER.on, visible: ter.visible, src: TER.src || "", img: !!TER.img, tilt: TER.cur, alt: curD - 1, exag: TER.exag, emin: G ? Math.round(lo) : null, emax: G ? Math.round(hi) : null,
                  box: G ? [G.s, G.n, G.w, G.e].map((x) => +x.toFixed(2)) : null, centre: targetLL().map((x) => +x.toFixed(2)), verts: ter.geometry.attributes.position ? ter.geometry.attributes.position.count : 0 }; }, pause(p) { st.running = !p; }, redraw: resize,
-      async set(k, v) { st[k] = v; if (k === "labels") return; if (k === "storms") return buildStorms(); if (k === "contours") return buildContours(); if (k === "scalar") return paintOverlay(); await refresh(); },
+      async set(k, v) { st[k] = v; if (k === "labels") return; if (k === "storms") return buildStorms(); if (k === "contours") return buildContours();
+        if (!["level", "wind"].includes(k) && src.whenFull) await src.whenFull();          // layers beyond pressure and wind need the full surface file
+        if (k === "scalar") return paintOverlay(); await refresh(); },
       setStorms(list) { st.storms_ = list; buildStorms(); }, centre: () => viewCentre(), get: (k) => st[k], setForecast, select() {}, setTowns() {},
     };
   }

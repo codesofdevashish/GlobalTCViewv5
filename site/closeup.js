@@ -203,7 +203,7 @@
     const e = map.queryTerrainElevation ? map.queryTerrainElevation(ll) : null, ex = map.getTerrain ? (map.getTerrain() || {}).exaggeration || 1 : 1;
     const h = e != null && isFinite(e) ? Math.round(e / ex) : null;
     let place = null;
-    try { if (window.WxMap && window.WxMap.places) { const P_ = await window.WxMap.places(); let best = null, bd = 1e9;
+    try { if (window.WxMap && window.WxMap.places) { const P_ = await window.WxMap.places(true); let best = null, bd = 1e9;
       for (const p of P_ || []) { const dk = 111.2 * Math.hypot(p[1] - ll.lat, (p[2] - ll.lng) * Math.cos(ll.lat * Math.PI / 180)); if (dk < bd) { bd = dk; best = p; } }
       if (best && bd < 150) place = bd < 8 ? T("d3.at", "at {p}", { p: window.WxMap.placeName(best) }) : T("cu.near", "{d} km from {p}", { d: Math.round(bd / 5) * 5, p: window.WxMap.placeName(best) }); } } catch (err) { /* ignore */ }
     const lines = [`${Math.abs(ll.lat).toFixed(3)}° ${ll.lat >= 0 ? "N" : "S"}, ${Math.abs(ll.lng).toFixed(3)}° ${ll.lng >= 0 ? "E" : "W"}`];

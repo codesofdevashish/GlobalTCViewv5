@@ -1,0 +1,270 @@
+/* =====================================================================================================
+   GlobalTCView polish layer. Loaded last: one set of tokens and the shared component rules on top of
+   style.css, shell.css and app.css. It keeps the layout and the sky themes and only makes things consistent.
+   Rules: one accent per sky; numbers in the condensed face with even (tabular) digits; flat cards with a hairline
+   border, shadow only on things that float or respond; 4 px spacing grid; at least 44 px touch targets on phones.
+   ===================================================================================================== */
+
+/* ------------------------------------------------------------------ fonts, served from this site */
+@font-face { font-family: "IBM Plex Sans"; font-style: normal; font-weight: 400; font-display: swap; src: url("vendor/fonts/ibm-plex-sans-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-style: normal; font-weight: 500; font-display: swap; src: url("vendor/fonts/ibm-plex-sans-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-style: normal; font-weight: 600; font-display: swap; src: url("vendor/fonts/ibm-plex-sans-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-style: normal; font-weight: 700; font-display: swap; src: url("vendor/fonts/ibm-plex-sans-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans Condensed"; font-style: normal; font-weight: 500; font-display: swap; src: url("vendor/fonts/ibm-plex-sans-condensed-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans Condensed"; font-style: normal; font-weight: 600; font-display: swap; src: url("vendor/fonts/ibm-plex-sans-condensed-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans Condensed"; font-style: normal; font-weight: 700; font-display: swap; src: url("vendor/fonts/ibm-plex-sans-condensed-latin-700-normal.woff2") format("woff2"); }
+/* Hindi: the Devanagari face is fetched only when Devanagari letters are on the page (unicode-range) */
+@font-face { font-family: "IBM Plex Sans Devanagari"; font-style: normal; font-weight: 400; font-display: swap; src: url("vendor/fonts/ibm-plex-sans-devanagari-devanagari-400-normal.woff2") format("woff2");
+  unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20A8, U+20B9, U+25CC, U+A830-A839, U+A8E0-A8FF; }
+@font-face { font-family: "IBM Plex Sans Devanagari"; font-style: normal; font-weight: 600; font-display: swap; src: url("vendor/fonts/ibm-plex-sans-devanagari-devanagari-600-normal.woff2") format("woff2");
+  unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20A8, U+20B9, U+25CC, U+A830-A839, U+A8E0-A8FF; }
+@font-face { font-family: "IBM Plex Sans Devanagari"; font-style: normal; font-weight: 700; font-display: swap; src: url("vendor/fonts/ibm-plex-sans-devanagari-devanagari-600-normal.woff2") format("woff2");
+  unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20A8, U+20B9, U+25CC, U+A830-A839, U+A8E0-A8FF; }
+
+/* ------------------------------------------------------------------ tokens */
+:root {
+  /* type: 16 px base, steps of about 1.2 */
+  --fs-xs: .8125rem; --fs-sm: .875rem; --fs-md: 1rem; --fs-lg: 1.125rem; --fs-xl: 1.375rem; --fs-2xl: 1.75rem;
+  --fs-hero: clamp(2rem, 1.2rem + 2.6vw, 3.1rem);
+  /* spacing on a 4 px grid */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px; --sp-7: 48px; --sp-8: 64px;
+  /* shape and depth */
+  --r-lg: 16px; --r-md: 12px; --r-sm: 8px; --r-pill: 999px;
+  --lift: 0 1px 2px rgba(10, 25, 50, .06), 0 10px 28px rgba(10, 25, 50, .12);
+  --tap: 40px;
+  /* derived colours, per sky */
+  --ink-3: color-mix(in srgb, var(--ink-2) 72%, var(--bg));
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
+}
+@media (pointer: coarse) { :root { --tap: 44px; } }
+:root:lang(hi) { --body: "IBM Plex Sans", "IBM Plex Sans Devanagari", "Segoe UI", system-ui, sans-serif; --display: "IBM Plex Sans Condensed", "IBM Plex Sans Devanagari", "Arial Narrow", sans-serif; }
+
+/* ------------------------------------------------------------------ base */
+body { text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; }
+h1, h2, h3 { text-wrap: balance; }
+p, li, dd { text-wrap: pretty; }
+.btn, button.btn { min-height: var(--tap); padding: 0 var(--sp-4); font-size: var(--fs-sm); font-weight: 600; justify-content: center; gap: var(--sp-2); }
+.btn.ghost { border-width: 1.5px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+.metric b, .glance b, .r-wind strong, #wx-time, .tl-time, time { font-variant-numeric: tabular-nums; }
+
+/* section headings across Today, About and Learn: one size, one rhythm */
+.today section > h2, .today .explore h2, .today .teasers h2, .today .prepare > h2, .ab-block > h2 { font-size: var(--fs-xl); line-height: 1.25; margin: 0 0 var(--sp-3); }
+.today .prepare > p, .today .teasers > p { color: var(--ink-2); max-width: 70ch; }
+
+/* ------------------------------------------------------------------ header */
+.site-hdr .search input { min-height: 38px; }
+@media (max-width: 560px) {               /* phones: the app button becomes a round icon like its neighbours */
+  .get-app { width: 40px; height: 40px; padding: 0; justify-content: center; border-radius: 50%; }
+  .get-app span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .get-app svg { width: 19px; height: 19px; }
+}
+
+/* ------------------------------------------------------------------ Today: hero */
+.today .hero h1 { font-size: var(--fs-hero); line-height: 1.08; letter-spacing: -.015em; }
+.hero-kicker { font-size: var(--fs-sm); }
+.hero-actions { gap: var(--sp-2); margin: var(--sp-5) 0 var(--sp-5); }
+.hero .glance { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--sp-2); max-width: 620px; }
+.hero .glance li { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; align-items: center; column-gap: var(--sp-2); row-gap: 6px;
+  padding: var(--sp-3) var(--sp-3) var(--sp-3); border-radius: var(--r-md); border-top-width: 1px; border-color: rgba(255, 255, 255, .16);
+  box-shadow: inset 0 2px 0 var(--g, #ffd27a); }
+.hero .glance li > .gl-ic { grid-row: 1; grid-column: 1; }
+.today .hero .glance-strip .glance li > span { grid-row: 1; grid-column: 2; font-size: var(--fs-xs); line-height: 1.25; white-space: normal; overflow: visible; text-overflow: clip; }
+.today .hero .glance-strip .glance li > b { grid-row: 2; grid-column: 1 / -1; text-align: left; font: 600 1.35rem/1.15 var(--display); letter-spacing: .005em; }
+@media (max-width: 640px) {
+  .today .hero { padding: var(--sp-5) var(--sp-4) var(--sp-4); }
+  .today .hero h1 { font-size: 1.8rem; }
+  .hero-actions { display: grid; grid-template-columns: 1fr 1fr; margin: var(--sp-4) 0; }
+  .today .hero-actions .btn { padding: 0 var(--sp-3); }
+  .today .hero-actions #go-guide { grid-column: 1 / -1; border: 0; min-height: 36px; text-decoration: underline; text-underline-offset: 4px; background: transparent; box-shadow: none; backdrop-filter: none; }
+  .hero .glance { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .today .hero .glance-strip .glance li > b { font-size: 1.15rem; }
+  .today .hero .t-globe { height: min(76vw, 290px); }
+}
+
+/* Today: feature cards (the arrow keeps its own column, text never runs under it) */
+.feat-t { padding-right: 30px; } .feat-t b { padding-right: 0; }
+.feat { border-radius: var(--r-lg); }
+
+/* Today: place finder and storms */
+.today-grid .place, .today-grid .storms-today { border-radius: var(--r-lg); padding: var(--sp-5); }
+.place-row select { min-height: var(--tap); border-radius: var(--r-sm); }
+.today .rows { border-top: 0; }
+.today .rows .row.empty { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-4); border: 1px dashed var(--line); border-left: 1px dashed var(--line);
+  border-radius: var(--r-md); background: transparent; color: var(--ink-2); }
+.today .rows .row.empty p { margin: 0; font-size: var(--fs-sm); flex: 1; }
+.row.empty .em-ic { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+.row.empty .em-ic svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.row.empty .btn { flex: none; }
+@media (max-width: 520px) { .today .rows .row.empty { flex-wrap: wrap; } .row.empty .btn { width: 100%; } }
+
+/* Today: "Understand what you see": no decorative blobs, the icon colour carries the identity */
+.today .tz::after { content: none; display: none; }
+.today .tz { padding: var(--sp-4); gap: 6px; }
+.today .tz b, .today .tz > span:last-child, .today .tz .tz-tag { padding-left: 0; padding-right: 0; }
+.tz-ic { width: 44px; height: 44px; border-radius: var(--r-md); margin-bottom: var(--sp-2); }
+.tz-ic svg { width: 24px; height: 24px; }
+.today .tz .tz-tag { font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0; }
+.tz:hover { transform: translateY(-2px); box-shadow: var(--lift); }
+
+/* ------------------------------------------------------------------ Storm analysis */
+.metric { border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-3); }
+.metric span { font-size: var(--fs-xs); }
+.metric b { font-size: 1.3rem; }
+.metric b.na { color: var(--ink-3); font: 500 var(--fs-sm)/1.6 var(--body); }       /* missing values whisper */
+.metric:has(b.na) { background: transparent; }
+
+/* ------------------------------------------------------------------ Learn: contents beside the text on wide screens,
+   a single scrolling row of topics on phones; the current topic is marked as you read */
+.l-toc a[aria-current="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+@media (min-width: 1180px) {
+  .learn .essay { max-width: 1060px; display: grid; grid-template-columns: 220px minmax(0, 720px); column-gap: var(--sp-7); align-items: start; }
+  .learn .essay > * { grid-column: 2; }
+  .learn .essay > .l-toc { grid-column: 1; grid-row: 1 / span 80; position: sticky; top: calc(var(--hdr) + var(--sp-5)); align-self: start;
+    display: flex; flex-direction: column; flex-wrap: nowrap; gap: 2px; margin: var(--sp-2) 0 0; max-height: calc(100vh - var(--hdr) - var(--sp-7)); overflow: auto;
+    padding-right: var(--sp-2); }
+  .learn .essay > .l-toc a { border: 0; background: transparent; border-radius: var(--r-sm); padding: 6px var(--sp-3); font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.35; text-decoration: none; }
+  .learn .essay > .l-toc a:hover { background: var(--accent-soft); color: var(--ink); }
+  .learn .essay > .l-toc a[aria-current="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
+}
+@media (max-width: 760px) {
+  .learn .l-toc { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 0 0 var(--sp-1); scroll-snap-type: x proximity;
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+  .learn .l-toc::-webkit-scrollbar { display: none; }
+  .learn .l-toc a { flex: none; white-space: nowrap; scroll-snap-align: start; min-height: 36px; display: inline-flex; align-items: center; }
+}
+.essay section > h2 { scroll-margin-top: calc(var(--hdr) + var(--sp-4)); }
+.essay section { scroll-margin-top: calc(var(--hdr) + var(--sp-4)); }
+
+/* ------------------------------------------------------------------ About: data sources as balanced columns */
+.ab-data { display: block; columns: 3 280px; column-gap: var(--sp-3); }
+.ab-data > div { break-inside: avoid; margin: 0 0 var(--sp-3); border-radius: var(--r-md); padding: var(--sp-3) var(--sp-4); }
+.ab-cards > article, .ab-flow > li { border-radius: var(--r-lg); }
+
+/* ------------------------------------------------------------------ live map: floating controls share one shape */
+.mapview .layers, .mapview .wx-legend, .mapview .timebar { border-radius: var(--r-lg); }
+
+@media (prefers-reduced-motion: reduce) { .tz:hover, .feat:hover { transform: none; } }
+
+/* phones: "Understand what you see" cards lie flat (icon beside the text), the whole card is the button */
+@media (max-width: 640px) {
+  .today .tz { display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: var(--sp-3); row-gap: 2px; align-items: start; padding: var(--sp-3) var(--sp-4); }
+  .today .tz .tz-ic { grid-column: 1; grid-row: 1 / span 3; margin: 0; }
+  .today .tz > :not(.tz-ic) { grid-column: 2; }
+  .today .tz .tz-go { display: none; }
+}
+
+/* Hindi: Devanagari needs more room between lines (marks above and below the letters) */
+:root:lang(hi) .today .hero h1, :root:lang(hi) h1 { line-height: 1.3; letter-spacing: 0; }
+:root:lang(hi) h2, :root:lang(hi) h3 { line-height: 1.4; }
+
+/* ==================================================================== live map: a slim topic row and one layer menu
+   The map stays clear: one row of topics, one button for the topic's layers, the rest in the legend and the time bar. */
+.mapview .topics { position: absolute; z-index: 8; left: 12px; top: 12px; max-width: calc(100% - 330px); display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.tp-row { display: flex; gap: 2px; max-width: 100%; overflow-x: auto; scrollbar-width: none; padding: 3px; border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--panel) 92%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  border: 1px solid var(--line); box-shadow: 0 1px 2px rgba(10, 25, 50, .08), 0 4px 14px rgba(10, 25, 50, .10); }
+.tp-row::-webkit-scrollbar { display: none; }
+.mapview .tp { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 11px; border: 0; border-radius: var(--r-pill);
+  background: transparent; color: var(--ink-2); font: 600 var(--fs-xs)/1 var(--body); cursor: pointer; white-space: nowrap; }
+.mapview .tp svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.mapview .tp:hover { color: var(--ink); background: var(--accent-soft); }
+.mapview .tp[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+body .mapview .topics .ly-toggle { position: static; flex: none; height: 34px; min-height: 0; margin-left: 4px; padding: 0 11px; border: 0; border-left: 1px solid var(--line);
+  border-radius: 0 var(--r-pill) var(--r-pill) 0; background: transparent; color: var(--ink-2); box-shadow: none; font: 600 var(--fs-xs)/1 var(--body); }
+body .mapview .topics .ly-toggle:hover { color: var(--ink); }
+body .mapview .topics .ly-toggle[aria-expanded="true"] { color: var(--accent); }
+.tp-layer { position: relative; }
+.mapview .tp-cur { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px 0 14px; border: 1px solid var(--line); border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--panel) 92%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); color: var(--ink);
+  font: 600 var(--fs-sm)/1 var(--body); cursor: pointer; box-shadow: 0 1px 2px rgba(10, 25, 50, .08); }
+.mapview .tp-cur svg { width: 16px; height: 16px; fill: none; stroke: var(--ink-2); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s ease; }
+.mapview .tp-cur[aria-expanded="true"] svg { transform: rotate(180deg); }
+.mapview .tp-menu { position: absolute; z-index: 10; top: calc(100% + 6px); left: 0; min-width: 220px; padding: 6px; display: grid; gap: 2px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--lift); }
+.mapview .tp-menu[hidden] { display: none; }
+.mapview .tpc { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; border: 0; border-radius: var(--r-sm); background: transparent;
+  color: var(--ink); font: 500 var(--fs-sm)/1.2 var(--body); text-align: left; cursor: pointer; white-space: nowrap; }
+.mapview .tpc::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--ink-3); }
+.mapview .tpc:hover, .mapview .tpc:focus-visible { background: var(--accent-soft); outline: none; }
+.mapview .tpc[aria-checked="true"] { color: var(--accent); font-weight: 600; }
+.mapview .tpc[aria-checked="true"]::before { background: var(--accent); border-color: var(--accent); }
+.mapview.has-topics .wx-time { display: none; }
+
+/* legend: first line says where the layer is (sea surface, 850 hPa…) with the data-details button; notes only when opened */
+.mapview .wx-legend .lg-meta { display: flex; align-items: center; gap: 6px; margin: -2px 0 6px; font-size: var(--fs-xs); color: var(--ink-2); }
+.mapview .wx-legend .lg-meta span { flex: 1; min-width: 0; }
+.mapview .wx-legend .see-i { flex: none; width: 26px; height: 26px; margin: -4px -6px -4px 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--ink-2); cursor: pointer; }
+.mapview .wx-legend .see-i:hover { background: var(--accent-soft); color: var(--accent); }
+.mapview .wx-legend .see-i svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+html body .mapview .wx-legend:not(.open) .note { display: none; }
+
+/* panels that open under the topic row */
+body .mapview .layers { top: calc(var(--tp-h, 96px) + 8px); }
+.mapview .lyinfo { position: absolute; z-index: 9; right: 12px; top: 12px; width: min(380px, calc(100% - 24px)); max-height: calc(100% - 150px);
+  overflow: auto; padding: var(--sp-4) var(--sp-4) var(--sp-3); background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--lift); }
+.mapview .lyinfo h3 { margin: 0 32px var(--sp-3) 0; font: 600 var(--fs-lg)/1.3 var(--body); }
+.mapview .lyinfo dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px var(--sp-3); margin: 0 0 var(--sp-3); font-size: var(--fs-sm); }
+.mapview .lyinfo dt { color: var(--ink-2); } .mapview .lyinfo dd { margin: 0; }
+.mapview .lyinfo .close { position: absolute; top: 10px; right: 10px; }
+.mapview .lyinfo .btn { width: 100%; }
+.mapview .level[data-use="off"] input, .mapview .level[data-use="off"] output { opacity: .45; }
+body.cu-on .mapview .topics, body.cu-on .mapview .lyinfo { display: none; }
+@media (min-width: 761px) and (max-width: 1180px) { .mapview .tp span { display: none; } .mapview .tp { padding: 0 9px; } }
+@media (max-width: 760px) {           /* phones: topic icons only, the layer button beneath */
+  .mapview .topics { left: 8px; right: auto; top: 8px; max-width: calc(100% - 16px); gap: 6px; }
+  .mapview .tp span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .mapview .tp { height: 38px; width: 40px; padding: 0; justify-content: center; }
+  .mapview .tp svg { width: 19px; height: 19px; }
+  body .mapview .topics .ly-toggle { height: 38px; padding: 0 10px; }
+  .mapview .tp-cur { height: 34px; font-size: .8125rem; }
+  .mapview .tp-menu { min-width: min(260px, calc(100vw - 16px)); }
+  html body .mapview .wx-legend { top: 8px; bottom: auto; right: 8px; }
+  html body .mapview .wx-legend:not(.open) { top: calc(var(--tp-h, 96px) + 8px); }
+  body .mapview .layers { top: calc(var(--tp-h, 96px) + 8px); left: 8px; right: 8px; width: auto; bottom: 150px; max-height: none; }
+  .mapview .lyinfo { left: 8px; right: 8px; width: auto; top: 8px; }
+}
+@media (pointer: coarse) { body .mapview .wx-zoom { display: none; } }
+
+/* ==================================================================== Today: topics row and storm tool links */
+.ex .ex-l { align-items: flex-end; }
+.ex .ex-l svg { margin-bottom: 2px; }
+.ex-tx { display: grid; gap: 2px; min-width: 0; }
+.ex-tx b { font: 600 var(--fs-md)/1.15 var(--body); }
+.ex-tx small { font: 500 var(--fs-xs)/1.25 var(--body); opacity: .92; }
+.today .ex { height: 168px; }
+.today .ex::after { content: ""; position: absolute; inset: 40% 0 0; background: linear-gradient(transparent, rgba(4, 16, 28, .78)); pointer-events: none; }
+.today .ex .ex-l { z-index: 2; }
+.st-links { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-4); padding-top: var(--sp-3); border-top: 1px solid var(--line); }
+.st-links a { display: inline-flex; align-items: center; min-height: 36px; padding: 0 var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-pill);
+  color: var(--ink); font-size: var(--fs-sm); font-weight: 500; text-decoration: none; }
+.st-links a:hover { border-color: var(--accent); color: var(--accent); }
+.today .hero { padding-bottom: clamp(2rem, 4vw, 3rem); }
+.today .today-grid { margin-top: clamp(1.5rem, 3vw, 2.5rem); }
+@media (max-width: 640px) { .today .ex { flex-basis: 62%; height: 150px; } }
+
+/* ==================================================================== Storm analysis: "start here", grouped menu, grouped tiles */
+.analysis .an-start { max-width: 70ch; }
+.analysis .menu { align-items: center; gap: 6px; }
+.analysis .menu .menu-g { flex: none; font-size: var(--fs-xs); font-weight: 600; color: var(--ink-2); padding: 0 2px 0 8px; }
+.analysis .menu .menu-g:first-child { padding-left: 0; }
+.analysis .menu .menu-g:not(:first-child) { margin-left: 8px; border-left: 1px solid var(--line); padding-left: 12px; }
+.metrics .m-sub { grid-column: 1 / -1; margin: var(--sp-2) 0 0; font-size: var(--fs-xs); font-weight: 600; color: var(--ink-2); }
+.metrics .m-sub:first-child { margin-top: 0; }
+.stage-tabs button { font-weight: 600; }
+/* the intensity key sits under the view tabs, clear of them */
+.analysis .stage > .legend { top: 58px; right: 14px; padding: 4px 8px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--panel) 85%, transparent); }
+
+/* ==================================================================== Learn: chapters named after the map topics */
+.essay .l-chap { display: flex; align-items: center; gap: var(--sp-3); margin: var(--sp-7) 0 var(--sp-2); padding: var(--sp-3) 0; border-top: 2px solid var(--ink); }
+.essay .l-chap svg { flex: none; width: 26px; height: 26px; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.essay .l-chap-t { font: 600 var(--fs-xl)/1.2 var(--display); color: var(--ink); }
+.essay .l-chap-map { margin-left: auto; font-size: var(--fs-sm); font-weight: 600; color: var(--accent); text-decoration: none; white-space: nowrap; }
+.essay .l-chap-map:hover { text-decoration: underline; text-underline-offset: 3px; }
+.essay > .l-toc + .l-chap { margin-top: var(--sp-5); }
+.l-toc .toc-ch { margin: 0; font-size: var(--fs-xs); font-weight: 600; color: var(--ink-2); }
+@media (min-width: 1180px) { .learn .essay > .l-toc .toc-ch { padding: var(--sp-3) var(--sp-3) 2px; } .learn .essay > .l-toc .toc-ch:first-child { padding-top: 0; } }
+@media (max-width: 1179px) { .l-toc .toc-ch { display: none; } }
+@media (max-width: 640px) { .essay .l-chap { flex-wrap: wrap; } .essay .l-chap-map { margin-left: 38px; width: 100%; } }

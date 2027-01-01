@@ -48,11 +48,17 @@
     return out;
   }
 
-  let PLACES = null;
-  function places() {                                       // [name, lat, lon, min_zoom, pop, name_hi], most important first
-    if (!PLACES) PLACES = fetch("vendor/places.json").then((r) => r.json()).then((d) => d.places).catch(() => []);
-    return PLACES;
+  let PLACES = null, PLACES_ALL = null;
+  const placeFile = (f) => fetch(`vendor/${f}`).then((r) => r.json()).then((d) => d.places).catch(() => []);
+  function places(all) {                                    // [name, lat, lon, min_zoom, pop, name_hi], most important first
+    if (!PLACES) PLACES = placeFile("places.json");          // about 1,200 cities and big towns (small file)
+    if (!all) return PLACES;                                 // all: plus some 6,000 smaller towns, fetched only when needed
+    if (!PLACES_ALL) PLACES_ALL = Promise.all([PLACES, placeFile("places_more.json")]).then(([a, b]) => a.concat(b));
+    return PLACES_ALL;
   }
+  // map files shared by every script on the page, so none is downloaded twice
+  const topo = (u) => { const C = (window.__topo = window.__topo || {});
+    return C[u] || (C[u] = fetch(u).then((r) => { if (!r.ok) throw new Error(u); return r.json(); }).catch((e) => { delete C[u]; throw e; })); };
   const placeName = (p) => (window.I18N && window.I18N.lang === "hi" && p[5] ? p[5] : p[0]);
   const LANDS = {};
   // ------------------------------------------------------------------ contrails
@@ -86,7 +92,7 @@
   }
   const FIELDS = {};                                         // decoded fields shared by every map on the page (Today globe and live map)
   function landSet(res) {                                    // {land, coast} for "110m", "50m", "10m", loaded once
-    if (!LANDS[res]) LANDS[res] = fetch(`vendor/land-${res}.json`).then((r) => r.json())
+    if (!LANDS[res]) LANDS[res] = topo(`vendor/land-${res}.json`)
       .then((t) => ({ land: topojson.feature(t, t.objects.land), coast: topojson.mesh(t, t.objects.land) })).catch(() => null);
     return LANDS[res];
   }
@@ -98,6 +104,8 @@
     const bctx = base.getContext("2d"), fctx = flow.getContext("2d");
     const st = { level: 850, wind: true, scalar: "speed", contours: true, storms: true, cells: false, walker: false, nino: false,
                  rot: [-80, -12], k: 1, meta: null, flowColor: true, flow: "wind", ocean: false, fc: null, towns: [], showTowns: false, sel: null, surf: null, lev: {}, landF: null, storms: [], climate: null, dragging: false };
+    if (opts.labels === false) st.labels = false;
+    let hold = !!opts.hidden, dirty = false;                   // hidden behind the 3D globe: keep the data, skip the drawing              // e.g. the small globe on Today: no place names, so none are loaded
     let W = 0, H = 0, R = 0, dpr = 1;
     const lite = window.matchMedia && matchMedia("(pointer: coarse)").matches;      // phones and tablets
     const proj = d3.geoOrthographic().clipAngle(90).precision(0.6);
@@ -105,7 +113,9 @@
 
     // ---------------------------------------------------------------- data
     const getJSON = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u}: ${r.status}`); return r.json(); });
-    const getBin = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u}: ${r.status}`); return r.arrayBuffer(); });
+    const getBin = (u) => { const E = window.__early, p = E && E.bins && E.bins[u];       // started early by the page head
+      if (p) { delete E.bins[u]; return p.catch(() => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u}: ${r.status}`); return r.arrayBuffer(); })); }
+      return fetch(u).then((r) => { if (!r.ok) throw new Error(`${u}: ${r.status}`); return r.arrayBuffer(); }); };
     const N = 181 * 360;
     function unpack(buf, names, ranges) {
       const u8 = new Uint8Array(buf), out = {};
@@ -122,17 +132,38 @@
         .catch((e) => { delete FIELDS[url]; throw e; });
       return FIELDS[url];
     }
+    // Surface fields: when the run has t<i>_sfa.bin (pressure and 10 m wind only, about 190 kB) the map draws from it at once
+    // and the full t<i>_sfc.bin (about 1.3 MB) follows in the background. Anything that needs the other fields waits for it.
+    const fullCbs = [];
+    const sfcUrl = (i) => `${st.base}t${i}_sfc.bin?c=${encodeURIComponent(st.meta.cycle)}`;
+    function fullFor(i) {
+      const C = st.cache[i]; if (!C) return Promise.resolve();
+      if (!C.full) C.full = shared(sfcUrl(i), st.meta.sfc, st.meta.ranges, true).then((s) => { C.surf = s; C.part = false;
+        if (st.t === i) { st.surf = s; contourCache = null; draw(); for (const f of fullCbs) { try { f(); } catch (e) { /* ignore */ } } } }).catch(() => { C.full = null; });
+      return C.full;
+    }
+    const whenFull = () => { const C = st.cache[st.t]; return C && C.part ? fullFor(st.t) : Promise.resolve(); };
     async function loadTime(i) {
-      const M = st.meta; if (!st.cache[i]) st.cache[i] = { surf: null, lev: {} };
+      const M = st.meta; if (!st.cache[i]) st.cache[i] = { surf: null, lev: {}, part: false, full: null };
       const C = st.cache[i];
-      if (!C.surf) { C.surf = await shared(`${st.base}t${i}_sfc.bin?c=${encodeURIComponent(M.cycle)}`, M.sfc, M.ranges, true); }
+      if (!C.surf) {
+        if (M.sfa && M.sfa.length && !FIELDS[sfcUrl(i)]) {
+          try {
+            const a = await shared(`${st.base}t${i}_sfa.bin?c=${encodeURIComponent(M.cycle)}`, M.sfa, M.ranges, false);
+            if (!C.surf) { C.surf = Object.assign({}, a, { u: a.u10, v: a.v10 }); C.part = true;
+              setTimeout(() => { if (st.t === i && C.part) fullFor(i); }, 1200); }      // the rest once the first view is drawn
+          } catch (e) { /* no small file: use the full one */ }
+        }
+        if (!C.surf) { C.surf = await shared(sfcUrl(i), M.sfc, M.ranges, true); C.part = false; }
+      }
       st.surf = C.surf; st.lev = C.lev;
     }
-    async function load(baseUrl = "data/wx/") {
-      st.meta = await getJSON(`${baseUrl}meta.json?t=${Date.now()}`); st.base = baseUrl; st.cache = {}; contourCache = null;   // always the newest run
+    async function load(baseUrl = "data/wx/", level = 850) {
+      const E = window.__early, em = baseUrl === "data/wx/" && E && E.meta; if (em) E.meta = null;
+      st.meta = (em && await em.catch(() => null)) || await getJSON(`${baseUrl}meta.json?t=${Date.now()}`); st.base = baseUrl; st.cache = {}; contourCache = null;   // always the newest run
       if (st.meta.format === "bin-v2") { st.t = st.meta.now || 0; await loadTime(st.t); }
       else { const s = await getJSON(baseUrl + "surface.json"); st.surf = {}; for (const [k, e] of Object.entries(s)) st.surf[k] = decode(e); await maskSea(st.surf); }
-      await setLevel(st.meta.levels.includes(850) ? 850 : st.meta.levels[0]);
+      await setLevel(st.meta.levels.includes(level) ? level : st.meta.levels.includes(850) ? 850 : st.meta.levels[0]);
       return st.meta;
     }
     async function setTime(i) {
@@ -317,12 +348,16 @@
     const visible = (lon, lat) => d3.geoDistance([lon, lat], [-st.rot[0], -st.rot[1]]) < Math.PI / 2 - 0.02;
 
     // ---------------------------------------------------------------- static layers
-    let land = null, coast = null, landRes = "", placeList = [];
+    let land = null, coast = null, landRes = "", placeList = [], placeReq = 0;
+    function wantPlaces(all) {                               // place names load only when they are shown, smaller towns only close in
+      if (st.labels === false || placeReq >= (all ? 2 : 1)) return; placeReq = all ? 2 : 1;
+      places(all).then((p) => { if (p.length > placeList.length) { placeList = p; draw(); } });
+    }
     function useLand() {                                     // sharper coastlines as you zoom in
       const want = st.k >= 4 ? "10m" : st.k >= 1.8 ? "50m" : "110m"; if (want === landRes) return; landRes = want;
       landSet(want).then((L) => { if (L && landRes === want) { land = L.land; coast = L.coast; draw(); } });
     }
-    useLand(); places().then((p) => { placeList = p; draw(); });
+    useLand();
     const scalarCanvas = document.createElement("canvas"), sctx = scalarCanvas.getContext("2d");
     function drawScalar(step) {
       const a = scalarArray(); if (!a || st.scalar === "none") return;
@@ -424,13 +459,14 @@
       bctx.fillStyle = opt.color || P_.text; bctx.fillText(text, p[0] + (opt.dx || 0), p[1]);
     }
     function drawPlaces() {
-      const z = Math.log2(2 * Math.PI * R / 256) + 0.9, boxes = [], max = 240;   // the web-map zoom the globe is shown at
+      const z = Math.log2(2 * Math.PI * R / 256) + 0.3, boxes = [], max = lite ? 45 : 90;   // the web-map zoom the globe is shown at, kept sparse
+      if (z > 5.6) wantPlaces(true);
       bctx.font = `500 12px "IBM Plex Sans Condensed", "Arial Narrow", sans-serif`; bctx.textBaseline = "middle";
       let n = 0;
       for (const p of placeList) {
         if (p[3] > z) break; if (!visible(p[2], p[1])) continue;
         const xy = proj([p[2], p[1]]); if (!xy) continue;
-        const name = placeName(p), w = bctx.measureText(name).width + 8, b = [xy[0] - 3, xy[1] - 8, xy[0] + w, xy[1] + 8];
+        const name = placeName(p), w = bctx.measureText(name).width + 8, b = [xy[0] - 12, xy[1] - 14, xy[0] + w + 10, xy[1] + 14];
         if (b[0] < 0 || b[2] > W || b[1] < 0 || b[3] > H) continue;
         if (boxes.some((q) => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1])) continue;
         boxes.push(b); const big = p[3] <= 3;
@@ -516,6 +552,7 @@
 
     // ---------------------------------------------------------------- draw
     function draw() {
+      if (hold) { dirty = true; return; }
       if (!W) return; fit(); const step = st.dragging ? 6 : 2;
       bctx.setTransform(dpr, 0, 0, dpr, 0, 0); bctx.clearRect(0, 0, W, H);
       const P = PAL();
@@ -550,6 +587,7 @@
         bctx.fillStyle = tw.alert ? "#ff8f6b" : "#e8f0f4"; bctx.fillRect(p[0] - 3, p[1] - 3, 6, 6);
         if (st.k >= 1.8) label(tw.name, tw.lon, tw.lat, { size: 11, align: "left", dx: 6, weight: 500 });
       }
+      if (st.labels !== false) wantPlaces(false);
       if (st.labels !== false && placeList.length && !st.dragging) drawPlaces();
       if (st.sel) { const s0 = st.storms.find((x) => x.key === st.sel); if (s0 && visible(s0.lon, s0.lat)) { const p = proj([s0.lon, s0.lat]); bctx.beginPath(); bctx.arc(p[0], p[1], 15, 0, 2 * Math.PI); bctx.strokeStyle = "#ffd27a"; bctx.lineWidth = 2.5; bctx.stroke(); } }
       if (marker && visible(...marker)) { const p = proj(marker); bctx.beginPath(); bctx.arc(p[0], p[1], 6, 0, 2 * Math.PI); bctx.strokeStyle = "#fff"; bctx.lineWidth = 2; bctx.stroke(); }
@@ -633,7 +671,7 @@
       if (st.showTowns) for (const tw of st.towns) { const p = visible(tw.lon, tw.lat) && proj([tw.lon, tw.lat]); if (p && Math.hypot(p[0] - x, p[1] - y) < 9) { opts.onTown && opts.onTown(tw.name); return; } }
       const ll = proj.invert([x, y]); if (!ll) return; const [lon, lat] = ll;
       marker = [lon, lat]; draw();
-      opts.onPick && opts.onPick(readout(lon, lat));
+      if (opts.onPick) whenFull().then(() => opts.onPick(readout(lon, lat)));
     }
     function readout(lon, lat) {
       const l = L(), u = sample(l.u, lon, lat), v = sample(l.v, lon, lat), spd = Math.hypot(u, v);
@@ -662,10 +700,11 @@
     new ResizeObserver(() => resize()).observe(el);
 
     return {
-      data: () => ({ meta: st.meta, surf: st.surf, lev: st.lev, base: st.base }), levelData, sample, readout, gridLines, contoursFor: () => contours(),
+      data: () => ({ meta: st.meta, surf: st.surf, lev: st.lev, base: st.base }), whenFull, onFull: (f) => fullCbs.push(f), levelData, sample, readout, gridLines, contoursFor: () => contours(),
       setTime, time: () => st.t, scalarFor, rampFor,
       load, setLevel, levels: () => (st.meta ? st.meta.levels : []), meta: () => st.meta, LEVEL_INFO, RAMPS,
-      async set(k, v) { st[k] = v; if (k === "level") return setLevel(v);
+      async set(k, v) { st[k] = v; if (!["level", "labels", "contours", "storms", "wind", "dragging"].includes(k)) await whenFull();
+        if (k === "level") return setLevel(v);
         if ((k === "scalar" && v === "ivt") || (k === "ar" && v)) await ensureLevels();
         if (k === "mid" && v) await ensureLevels([500]);
         if (k === "aod" && v) loadAOD();
@@ -673,7 +712,7 @@
       get: (k) => st[k], monoFlow: () => !st.flowColor, rivers: () => riverList(), midSystems: () => midSystems(), aod: () => (AOD ? { day: AOD.day, canvas: AOD.img } : null), aodState: () => aodState, setStorms(list) { st.storms = list; draw(); }, getView: () => ({ lon: Math.round(-st.rot[0] * 10) / 10, lat: Math.round(-st.rot[1] * 10) / 10, k: Math.round(st.k * 100) / 100 }), theme() { resetParticles(); draw(); }, setForecast(fc) { st.fc = fc; draw(); }, setTowns(list, show) { st.towns = list; st.showTowns = show; draw(); }, select(k) { st.sel = k; draw(); }, setClimate(c) { st.climate = c; draw(); },
       focus(lon, lat, kk) { st.rot = [-lon, -lat]; if (kk) st.k = kk; useLand(); resetParticles(); draw(); },
       zoomIn: () => zoom(1.4), zoomOut: () => zoom(1 / 1.4), redraw: () => { resize(); },
-      pause(p) { paused = !!p; },
+      pause(p) { paused = !!p; hold = !!p; if (!hold && dirty) { dirty = false; draw(); } },
     };
   }
   window.WxMap = { create, FLOW, RAMPS, LEVEL_INFO, lut, places, placeName, landSet, contrail: { classify: contrailClass, sac: sacAt, CON } };

@@ -86,7 +86,8 @@
     const gen = DATA && DATA.generated ? toMs(DATA.generated) : NaN;
     $("#t-updated").textContent = isFinite(gen) ? t("updated", { t: when(gen) }) : "";
     const ol = $("#t-storms"); ol.textContent = "";
-    if (!ACTIVE.length) ol.append(el("li", { class: "row empty" }, [el("p", { text: t("empty") })]));
+    if (!ACTIVE.length) { const ic = el("span", { class: "em-ic", "aria-hidden": "true" }); ic.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>';
+      ol.append(el("li", { class: "row empty" }, [ic, el("p", { text: t("empty") }), el("a", { class: "btn ghost", href: "#storms", text: t("empty.go") })])); }
     for (const s of ACTIVE.slice().sort((a, b) => b.vmax_kt - a.vmax_kt)) {
       const mv = motion(s), sw = strengthWord(s), wh = where(s);
       ol.append(el("li", { class: "row", style: `--c:var(${catVar(s.vmax_kt)})` }, [
@@ -129,13 +130,19 @@
       cap.textContent = `${top ? `${top.name}, ` : "Bay of Bengal, "}${d.getUTCDate()} ${MON[d.getUTCMonth()]} ${d.getUTCFullYear()}: NASA VIIRS (Suomi NPP) true colour, via NASA GIBS`; } };
     probe.src = url;                                        // keep the illustration if NASA's service does not answer
   }
-  let wxMini = null;
-  async function miniGlobe() {
+  let wxMini = null, miniWait = false;
+  function miniGlobe() {             // the Today globe starts after the page has drawn, and only once it is on screen
+    if (miniWait || !$("#t-globe")) return; miniWait = true;
+    const go = () => { const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); miniStart(); } }, { rootMargin: "200px" }); io.observe($("#t-globe")); };
+    const idle = () => (window.requestIdleCallback ? requestIdleCallback(go, { timeout: 1500 }) : setTimeout(go, 300));
+    if (document.readyState === "complete") idle(); else addEventListener("load", idle, { once: true });
+  }
+  async function miniStart() {
     if (wxMini || !window.WxMap || !$("#t-globe")) return;
-    wxMini = window.WxMap.create($("#t-globe"), { onPick: () => show("map"), onStorm: async (k) => { show("map"); await initMap(); stormPanel(k); } });
+    wxMini = window.WxMap.create($("#t-globe"), { labels: false, onPick: () => show("map"), onStorm: async (k) => { show("map"); await initMap(); stormPanel(k); } });
     try {
-      await wxMini.load("data/wx/"); const lv = wxMini.levels(); if (lv.includes(1000)) await wxMini.set("level", 1000);
-      wxMini.set("contours", false); wxMini.set("labels", false); wxMini.setStorms(stormList());
+      wxMini.pause(document.body.dataset.view !== "today");
+      wxMini.set("contours", false); await wxMini.load("data/wx/", 1000); wxMini.setStorms(stormList());
       const top = ACTIVE.slice().sort((a, b) => b.vmax_kt - a.vmax_kt)[0]; wxMini.focus(top ? top.lon : 82, top ? top.lat : 12, 1.0);
     } catch (e) { $("#t-globe").closest("figure").hidden = true; }
   }
@@ -218,7 +225,7 @@
     mapReady = (async () => {
       if (!window.WxMap) return;
       $("#wx").hidden = false;                                     // the flat map holds the data; build it visible once, then hide it
-      wx = window.WxMap.create($("#wx"), { onPick: info, onStorm: (k) => stormPanel(k), onTown: townPopup, onAOD: () => legend() });
+      wx = window.WxMap.create($("#wx"), { hidden: MODE === "3d" && !!window.Wx3D, onPick: info, onStorm: (k) => stormPanel(k), onTown: townPopup, onAOD: () => legend() });
       try {
         const meta = await wx.load("data/wx/"); GFS_META = meta;
         $("#d3-row").hidden = false; $("#d3-open").hidden = !(meta.d3 && meta.d3.times && meta.d3.times.length && window.Storm3D);   // the 3D box needs its tiles
@@ -285,11 +292,6 @@
     if (tw) b.append(btn(t("tc.mine"), () => { setPlace({ lat: tw[2], lon: tw[3], name: tw[0] }); const o = [...city.options].find((x) => x.value.endsWith(`,${tw[0]}`)); if (o) city.value = o.value; show("today"); }, "ghost"));
   }
   $("#sd-x").addEventListener("click", () => { $("#sd").hidden = true; PANEL = null; both((m) => { if (m.setForecast) m.setForecast(null); if (m.select) m.select(null); }); });
-  $("#ly-towns").addEventListener("change", async (e) => {
-    const alerts = new Set(); for (const s of ACTIVE) { const fc = FCS[s.key]; if (fc && fc.mean) for (const tw of TOWNS) if (fc.mean.some((q) => q[0] <= 72 && km([tw[3], tw[2]], [q[2], q[1]]) <= 300)) alerts.add(tw[0]); }
-    both((m) => m.setTowns && m.setTowns(TOWNS.map((tw) => ({ name: tw[0], lat: tw[2], lon: tw[3], alert: alerts.has(tw[0]) })), e.target.checked));
-    if (e.target.checked && wx3 && MODE === "3d") setMode("2d");
-  });
   function setMode(m) {
     MODE = m === "3d" && wx3 ? "3d" : "2d";
     $("#wx").hidden = MODE !== "2d"; $("#wx3d").hidden = MODE !== "3d"; $("#stack-row").hidden = MODE !== "3d" || !wx3; $("#vert-row").hidden = MODE !== "3d" || !wx3;
@@ -305,12 +307,123 @@
   });
   $("#ly-stack").addEventListener("change", async (e) => { if (wx3) { $("#wx-time").dataset.busy = "1"; await wx3.set("mode", e.target.checked ? "stack" : "single"); legend(); } });
   const focusMap = (lon, lat) => both((m) => m.focus(lon, lat, 2.2));
+  // ------------------------------------------------------------------ live map: the six topics, the line saying what is on the map,
+  // and the details of the layer. The topics group the same layers the full Layers panel has (now "All layers").
+  const MG = window.MAPGUIDE || null; let TOPIC = null, mgBuilt = false;
+  const LV_LAYERS = ["speed", "rh", "tmp", "up", "vort", "con", "cw"];        // colour layers that sit at the height on the slider
+  const mgLang = () => (window.I18N && window.I18N.lang === "hi" ? "hi" : "en");
+  const tx = (o) => o[mgLang()] || o.en;
+  const ug = (k, vars) => { const U = MG.UI[mgLang()] || MG.UI.en; let s = U[k] || MG.UI.en[k] || k;
+    for (const [a, b] of Object.entries(vars || {})) s = s.replace(`{${a}}`, b); return s; };
+  const chipQuery = (c) => { const q = new URLSearchParams(c.q); if (!q.get("flow")) q.set("flow", "wind"); return q; };
+  function chipMatches(c) {
+    if (!wx) return false;
+    const q = chipQuery(c), sc = $('input[name="scalar"]:checked'), fl = $('input[name="flow"]:checked');
+    if (!sc || q.get("layer") !== sc.value || q.get("flow") !== (fl ? fl.value : "wind")) return false;
+    for (const p of ["ar", "mid", "heat", "aod"]) if ((q.get(p) === "1") !== $(`#ly-${p}`).checked) return false;
+    const ov = (q.get("ov") || "").split(",").filter(Boolean), on = $$('.chip[data-ov][aria-pressed="true"]').map((b) => b.dataset.ov);
+    if (ov.length !== on.length || ov.some((o) => !on.includes(o))) return false;
+    const lv = +q.get("level"); return !(lv && wx.levels()[+$("#lv").value] !== lv);
+  }
+  function topicNow() {
+    const T = MG.TOPICS, cur = T.find((x) => x.id === TOPIC);
+    if (cur && cur.chips.some(chipMatches)) return cur.id;
+    const hit = T.find((x) => x.chips.some(chipMatches)); if (hit) return hit.id;
+    if (cur) return cur.id; let saved = null; try { saved = localStorage.getItem("tc-topic"); } catch (e) { /* private mode */ }
+    return T.some((x) => x.id === saved) ? saved : T[0].id;
+  }
+  function buildTopics() {
+    if (mgBuilt || !MG || !$("#tp-row")) return; mgBuilt = true;
+    const row = $("#tp-row");
+    for (const tp of MG.TOPICS) {
+      const b = el("button", { type: "button", class: "tp", "data-topic": tp.id, "aria-pressed": "false" });
+      b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${MG.ICONS[tp.id]}</svg>`; b.append(el("span", { text: tx(tp) }));
+      b.addEventListener("click", () => pickTopic(tp.id, true)); row.append(b);
+    }
+    row.append($("#ly-toggle")); $(".mapview").classList.add("has-topics");
+    const cur = $("#tp-cur"), menu = $("#tp-chips");
+    const close = () => { menu.hidden = true; cur.setAttribute("aria-expanded", "false"); };
+    cur.addEventListener("click", (e) => { e.stopPropagation(); const open = menu.hidden; menu.hidden = !open; cur.setAttribute("aria-expanded", String(open));
+      if (open) (menu.querySelector('[aria-checked="true"]') || menu.firstElementChild).focus(); });
+    document.addEventListener("click", (e) => { if (!menu.hidden && !e.target.closest(".tp-layer")) close(); });
+    menu.addEventListener("keydown", (e) => { const it = [...menu.children], i = it.indexOf(document.activeElement);
+      if (e.key === "Escape") { close(); cur.focus(); } else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); it[(i + (e.key === "ArrowDown" ? 1 : it.length - 1)) % it.length].focus(); } });
+    menu.addEventListener("click", close);
+    $("#wx-legend").addEventListener("click", (e) => { if (e.target.closest(".see-i")) { e.stopPropagation(); layerInfo(); } }, true);
+    $("#lyinfo-x").addEventListener("click", () => { $("#lyinfo").hidden = true; });
+    $("#lyinfo-copy").addEventListener("click", () => $("#copy-view").click());
+    document.addEventListener("langchange", () => { $$("#tp-row .tp").forEach((b) => { b.querySelector("span").textContent = tx(MG.TOPICS.find((x) => x.id === b.dataset.topic)); }); guideUpdate(); });
+    if (window.ResizeObserver) new ResizeObserver(layoutVars).observe($("#topics")); window.addEventListener("resize", layoutVars);
+  }
+  function renderChips() {                      // the topic's layers, in a small menu under the topic row
+    const box = $("#tp-chips"), tp = MG.TOPICS.find((x) => x.id === TOPIC); box.textContent = ""; if (!tp) return;
+    box.setAttribute("aria-label", tx(tp)); let on = null;
+    for (const c of tp.chips) { const m = chipMatches(c); if (m && !on) on = c;
+      const b = el("button", { type: "button", class: "tpc", role: "menuitemradio", "aria-checked": String(m), text: tx(c) });
+      b.addEventListener("click", () => applyChip(c)); box.append(b); }
+    $("#tp-cur span").textContent = on ? tx(on) : (mgLang() === "hi" ? "परत चुनें" : "Choose a layer");
+  }
+  function pickTopic(id, user) {
+    TOPIC = id; try { localStorage.setItem("tc-topic", id); } catch (e) { /* private mode */ }
+    const tp = MG.TOPICS.find((x) => x.id === id);
+    if (user && tp && !tp.chips.some(chipMatches)) applyChip(tp.chips[0]); else guideUpdate();
+  }
+  async function applyChip(c) {
+    const q = chipQuery(c), want = (q.get("ov") || "").split(",").filter(Boolean);
+    for (const b of $$('.chip[data-ov][aria-pressed="true"]')) if (!want.includes(b.dataset.ov)) b.click();
+    await applyMapState(q); guideUpdate();
+  }
+  function statusText() {
+    const m = wx.meta(), T_ = m && m.times && m.times[+$("#tm").value]; if (!T_) return { txt: "", kind: "" };
+    if (T_.kind === "forecast") return { txt: ug("forecast", { h: T_.offset_h }), kind: "fc", T: T_ };
+    return { txt: T_.offset_h < 0 ? ug("past", { d: Math.round(-T_.offset_h / 24) }) : ug("analysis"), kind: "an", T: T_ };
+  }
+  function layerNow() {
+    const s = wx.get("scalar"), key = s === "none" && $("#ly-aod").checked ? "aod" : s, Li = MG.LAYERS[key] || MG.LAYERS.none;
+    const lvl = LV_LAYERS.includes(s), p = wx.levels()[+$("#lv").value], winds = $("#ly-wind").checked && wx.get("flow") === "wind";
+    const hgt = lvl ? $("#lv-out").textContent : (Li.vert ? Li.vert[mgLang() === "hi" ? 1 : 0] : "");
+    const unit = key === "aod" ? "" : ((window.WxMap.RAMPS || {})[s] || {}).unit || "";
+    return { s, key, Li, lvl, p, winds, hgt, unit, extra: !lvl && winds && s !== "none" ? ug("windat", { p }) : "" };
+  }
+  function guideUpdate() {
+    if (!MG || !wx || !$("#topics")) return; buildTopics();
+    TOPIC = topicNow();
+    $$("#tp-row .tp").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.topic === TOPIC)));
+    renderChips();
+    const L_ = layerNow();
+    // first line of the legend: where in the air or sea this layer is, and the button for its data details
+    const lg = $("#wx-legend"); if (lg && !lg.querySelector(".lg-meta")) {
+      const meta = el("p", { class: "lg-meta" }, [el("span", { text: [L_.hgt, L_.extra].filter(Boolean).join(" · ") })]);
+      const ib = el("button", { type: "button", class: "see-i", "aria-label": ug("about"), title: ug("about") });
+      ib.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>'; meta.append(ib); lg.prepend(meta); }
+    const use = L_.lvl ? "on" : L_.winds ? "wind" : "off", lvb = $(".mapview .level");
+    if (lvb) { lvb.dataset.use = use; $("#lv-l").textContent = ug(use === "on" ? "lvon" : use === "wind" ? "lvwind" : "lvoff"); }
+    if (!$("#lyinfo").hidden) layerInfo(true);
+    layoutVars();
+  }
+  function layerInfo(refresh) {
+    const box = $("#lyinfo"); if (!refresh && !box.hidden) { box.hidden = true; return; }
+    const L_ = layerNow(), m = wx.meta() || {}, st = L_.key === "aod" ? { txt: ug("obs") } : statusText(), dl = $("#lyinfo-dl"); dl.textContent = "";
+    const model = MODEL === "ecmwf" ? "ECMWF IFS (open data)" : "NOAA GFS";
+    const src = L_.Li.src && L_.Li.src.startsWith("NOAA GFS") ? L_.Li.src.replace("NOAA GFS", model) : L_.Li.src;
+    $("#lyinfo-h").textContent = tx(L_.Li)[0];
+    const rows = [["how", tx(L_.Li)[1]], ["source", src], ["status", st.txt], ["valid", st.T ? when(toMs(st.T.time)) : ""],
+      ["run", L_.key === "aod" || !(L_.Li.src || "").startsWith("NOAA GFS") ? "" : (m.cycle ? `${model}, ${when(toMs(m.cycle))}` : "")], ["height", [L_.hgt, L_.extra].filter(Boolean).join(" · ")],
+      ["units", L_.unit], ["grid", L_.key === "aod" ? "" : ug("gridtxt")]];
+    for (const [k, v] of rows) if (v) dl.append(el("dt", { text: ug(k) }), el("dd", { text: v }));
+    $("#lyinfo-copy").textContent = ug("copy"); $("#lyinfo-x").setAttribute("aria-label", ug("close")); box.hidden = false;
+  }
+  function layoutVars() {
+    const tp = $("#topics"), mv = $(".mapview"); if (!tp || !mv || tp.offsetParent === null) return;
+    mv.style.setProperty("--tp-h", `${Math.round(tp.getBoundingClientRect().bottom - mv.getBoundingClientRect().top)}px`);
+  }
   function timeLabel() {
     const m = wx && wx.meta(); if (!m || !m.times) return; const T_ = m.times[+$("#tm").value]; if (!T_) return;
     const o = T_.offset_h, rel = o === 0 ? t("tm.now") : o % 24 ? t(o < 0 ? "tm.hago" : "tm.hin", { h: Math.abs(o) })
       : o < 0 ? (o === -24 ? t("tm.yday") : t("tm.ago", { n: -o / 24 })) : (o === 24 ? t("tm.in1") : t("tm.in", { n: o / 24 }));
     const out = $("#tm-out"); out.textContent = `${rel}: ${when(toMs(T_.time))} `;
-    out.append(el("span", { class: "fc", text: T_.kind === "forecast" ? t("tm.fc") : t("tm.an") }));
+    out.append(el("span", { class: "fc", text: T_.kind === "forecast" ? `${t("tm.fc")} +${T_.offset_h} h` : t("tm.an") }));
+    guideUpdate();
   }
   let busy = false;
   async function goTime(i) {
@@ -417,7 +530,7 @@
     e.preventDefault(); const q = $("#pf-q").value.trim(); if (!q) return; await initMap();
     const m = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/);
     if (m) { both((x) => x.focus(+m[2], +m[1], 3)); return; }
-    const P = await window.WxMap.places(), lq = q.toLowerCase();
+    const P = await window.WxMap.places(true), lq = q.toLowerCase();
     const hit = P.find((p) => p[0].toLowerCase() === lq || (p[5] && p[5] === q)) || P.find((p) => p[0].toLowerCase().startsWith(lq));
     if (hit) both((x) => x.focus(hit[2], hit[1], 3)); else $("#pf-q").setCustomValidity(t("pf.none")), $("#pf-q").reportValidity(), setTimeout(() => $("#pf-q").setCustomValidity(""), 1500);
   });
@@ -434,8 +547,25 @@
     sea: "view=2d&flow=waves&layer=hs&lon=60&lat=-35&z=1.1" };
   $$("[data-scene]").forEach((b) => b.addEventListener("click", () => { location.hash = `#map?${SCENES[b.dataset.scene]}`; }));
   $$(".today [data-href]").forEach((b) => b.addEventListener("click", () => { location.hash = b.dataset.href; }));
+  // Today: the six map topics (the same ones as on the live map) open the map on that topic
+  (() => {
+    const MG_ = window.MAPGUIDE; if (!MG_) return;
+    const label = () => { const hi = window.I18N && window.I18N.lang === "hi";
+      $$("#ex-topics .ex[data-topic]").forEach((b) => { const tp = MG_.TOPICS.find((x) => x.id === b.dataset.topic); if (!tp) return;
+        b.querySelector("svg").innerHTML = MG_.ICONS[tp.id]; b.querySelector("b").textContent = hi ? tp.hi : tp.en; b.querySelector("small").textContent = hi ? tp.dhi : tp.den; }); };
+    const chapters = () => { const hi = window.I18N && window.I18N.lang === "hi";        // Learn: chapters named after the same topics
+      const SITE_ = { en: "Using this site", hi: "इस साइट का उपयोग", icon: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>' };
+      $$(".l-chap[data-ch], .toc-ch[data-ch]").forEach((n) => { const tp = MG_.TOPICS.find((x) => x.id === n.dataset.ch), name = tp ? (hi ? tp.hi : tp.en) : (hi ? SITE_.hi : SITE_.en);
+        const lab = n.querySelector(".l-chap-t") || n; lab.textContent = name; const ic = n.querySelector("svg"); if (ic) ic.innerHTML = tp ? MG_.ICONS[tp.id] : SITE_.icon;
+        const a_ = n.querySelector(".l-chap-map"); if (a_ && tp) { const q = new URLSearchParams(tp.chips[0].q); if (!q.get("flow")) q.set("flow", "wind"); q.set("topic", tp.id);
+          a_.href = `#map?${q}`; a_.textContent = hi ? "लाइव मानचित्र पर खोलें" : "Open on the live map"; } }); };
+    label(); chapters(); document.addEventListener("langchange", () => { label(); chapters(); });
+    $$("#ex-topics .ex[data-topic]").forEach((b) => b.addEventListener("click", () => {
+      const tp = MG_.TOPICS.find((x) => x.id === b.dataset.topic), q = new URLSearchParams(tp.chips[0].q);
+      if (!q.get("flow")) q.set("flow", "wind"); q.set("topic", tp.id); location.hash = `#map?${q}`; }));
+  })();
   // front-page cards that open a particular Storm analysis tab (impacts, ensemble track map) once that view is showing
-  $$(".feat[data-stage]").forEach((a) => a.addEventListener("click", () => {
+  $$(".today a[data-stage]").forEach((a) => a.addEventListener("click", () => {
     let n = 0; const go = () => { const tb = document.querySelector(`button[role="tab"][data-stage="${a.dataset.stage}"]`);
       if (tb && !tb.hidden && tb.offsetParent) tb.click(); else if (++n < 40) setTimeout(go, 150); };
     setTimeout(go, 200); }));
@@ -457,7 +587,8 @@
     return [el("p", { text: title }), el("div", { class: "bar", style: `background:linear-gradient(90deg,${stops.join(",")})` }),
       el("div", { class: "ends" }, [el("span", { text: `${lo}` }), el("span", { text: `${Math.round((lo + hi) / 2)}` }), el("span", { text: `${hi} ${unit}` })])];
   }
-  function legend() {
+  function legend() { legendBuild(); try { guideUpdate(); } catch (e) { console.warn("map topics:", e); } }
+  function legendBuild() {
     const box = $("#wx-legend"); box.textContent = ""; if (!wx) return;
     const F = window.WxMap.FLOW, s = wx.get("scalar"), R = wx.rampFor ? wx.rampFor(s) : window.WxMap.RAMPS[s];
     const unitK = window.I18N && window.I18N.lang === "hi" ? "किमी/घंटा" : "km/h";
@@ -651,7 +782,7 @@
   const TITLES = { today: "GlobalTCView: tropical cyclones today", map: "Live map of winds and oceans · GlobalTCView", analysis: "Storm analysis · GlobalTCView",
                    learn: "Learn how cyclones work · GlobalTCView", about: "About · GlobalTCView" };
   function show(v, opts) {
-    document.body.dataset.view = v; if (wxMini) wxMini.pause(v !== "today");
+    document.body.dataset.view = v; if (wxMini) wxMini.pause(v !== "today"); document.documentElement.classList.remove("boot-away");
     for (const s of $$(".view")) s.hidden = s.id !== `view-${v}`;
     for (const a of $$(".views a")) a.setAttribute("aria-current", a.dataset.view === v ? "page" : "false");
     if (v === "map") { initMap().then(() => setMode(MODE)); } else { if (wx) wx.pause(true); if (wx3) wx3.pause(true); }
@@ -685,6 +816,7 @@
     await initMap(); if (!wx) return; applying = true;
     try {
       if (q.get("view")) setMode(q.get("view") === "3d" ? "3d" : "2d");
+      if (q.get("topic") && MG && MG.TOPICS.some((x) => x.id === q.get("topic"))) TOPIC = q.get("topic");
       const lv = +q.get("level"); if (lv) { const i = wx.levels().indexOf(lv); if (i >= 0) { $("#lv").value = i; $("#lv").dispatchEvent(new Event("input")); } }
       const tq = q.get("t"); if (tq != null && wx.meta() && wx.meta().times) { const i = wx.meta().times.findIndex((x) => x.offset_h === +tq); if (i >= 0) await goTime(i); }
       for (const [name, key] of [["flow", "flow"], ["scalar", "layer"]]) { const v = q.get(key); const r = v && $(`input[name="${name}"][value="${v}"]`); if (r && !r.checked) { r.checked = true; r.dispatchEvent(new Event("change")); } }
@@ -700,6 +832,7 @@
     const sc = $('input[name="scalar"]:checked'), fl = $('input[name="flow"]:checked'); if (sc) q.set("layer", sc.value); if (fl && fl.value !== "wind") q.set("flow", fl.value);
     const p = wx.levels()[+$("#lv").value]; if (p) q.set("level", p);
     const m = wx.meta(); if (m && m.times && m.times[+$("#tm").value]) q.set("t", m.times[+$("#tm").value].offset_h);
+    if (TOPIC) q.set("topic", TOPIC);
     const ov = $$('.chip[data-ov][aria-pressed="true"]').map((c) => c.dataset.ov); if (ov.length) q.set("ov", ov.join(","));
     if (MODE === "2d" && wx.getView) { const g = wx.getView(); q.set("lon", g.lon); q.set("lat", g.lat); q.set("z", g.k); }
     if (wx3 && MODE === "3d" && $("#ly-stack").checked) q.set("stack", "1");
@@ -755,7 +888,7 @@
 
   $("#go-place").addEventListener("click", (e) => { e.preventDefault(); $("#place-h").scrollIntoView({ behavior: "smooth", block: "center" }); $("#city").focus({ preventScroll: true }); });
   $("#go-map").addEventListener("click", (e) => { e.preventDefault(); show("map"); });
-  $("#go-guide").addEventListener("click", () => window.TCGuide && window.TCGuide.open());
+  $("#go-guide").addEventListener("click", () => (window.TCGuideLoad ? window.TCGuideLoad() : Promise.resolve()).then(() => window.TCGuide && window.TCGuide.open()));
   // light and dark: the maps redraw with the new palette
   new MutationObserver(() => { if (wx) wx.theme(); if (wxMini) wxMini.theme(); legend(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
@@ -769,7 +902,21 @@
   } else langSel.hidden = true;
 
   // ---------------------------------------------------------------- start
-  diagrams(); try { waveFigures(); } catch (e) { console.warn("wave figures:", e); } route();
+  // Learn: mark the topic being read in the contents (beside the text on wide screens, a scrolling row on phones)
+  function learnSpy() {
+    const toc = $(".l-toc"); if (!toc || !window.IntersectionObserver) return;
+    const links = [...toc.querySelectorAll('a[href^="#"]')], byId = new Map(links.map((a) => [a.getAttribute("href").slice(1), a]));
+    const secs = links.map((a) => document.getElementById(a.getAttribute("href").slice(1))).filter(Boolean); let cur = null;
+    const mark = (a) => { if (a === cur) return; if (cur) cur.removeAttribute("aria-current"); cur = a; if (!a) return; a.setAttribute("aria-current", "true");
+      const r = a.getBoundingClientRect(), tr = toc.getBoundingClientRect();                       // keep the marked topic in view inside the contents
+      if (toc.scrollWidth > toc.clientWidth + 4 && (r.left < tr.left || r.right > tr.right)) toc.scrollTo({ left: a.offsetLeft - 16, behavior: "smooth" });
+      else if (toc.scrollHeight > toc.clientHeight + 4 && (r.top < tr.top || r.bottom > tr.bottom)) toc.scrollTo({ top: a.offsetTop - 40, behavior: "smooth" }); };
+    const seen = new Set();
+    const io = new IntersectionObserver((es) => { for (const e of es) { if (e.isIntersecting) seen.add(e.target); else seen.delete(e.target); }
+      const top = secs.find((x) => seen.has(x)); if (top) mark(byId.get(top.id)); }, { rootMargin: "-25% 0px -60% 0px" });
+    secs.forEach((x) => io.observe(x));
+  }
+  diagrams(); try { waveFigures(); } catch (e) { console.warn("wave figures:", e); } try { learnSpy(); } catch (e) { /* optional */ } route();
   getJSON("data/storms.json").then((d) => {
     DATA = d; ACTIVE = (d.storms || []).filter((s) => s.status === "active" && s.track && s.track.length);
     today(); glance(); miniGlobe();          // the hero uses the bundled orbital image: always loads, no outside service

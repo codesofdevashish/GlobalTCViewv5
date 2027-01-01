@@ -4,7 +4,7 @@
    Each build registers sw.js?v=<build>, so a new deploy gets a new cache. */
 const VERSION = new URL(self.location).searchParams.get("v") || "dev";
 const CACHE = "tcview-" + VERSION;
-const SHELL = ["./", "index.html", "app.css", "shell.css", "style.css", "app.js", "shell.js",
+const SHELL = ["./", "index.html", "app.css", "shell.css", "style.css", "polish.css", "vendor/fonts/ibm-plex-sans-latin-400-normal.woff2", "vendor/fonts/ibm-plex-sans-latin-600-normal.woff2", "app.js", "shell.js", "mapguide.js",
   "appshell.js", "i18n.js", "config.js", "manifest.webmanifest", "icon-192.png", "favicon.svg"];
 
 self.addEventListener("install", (e) => {

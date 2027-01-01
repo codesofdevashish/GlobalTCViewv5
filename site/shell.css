@@ -548,3 +548,16 @@ body.cu-on .mapview .wx-time { display: none; }
 .hov-msg { margin: 0; padding: 2rem 1rem; text-align: center; color: var(--ink-2); font-size: .88rem; } .hov-msg[hidden] { display: none; }
 .hov figcaption { margin-top: .4rem; font-size: .8rem; color: var(--ink-2); line-height: 1.45; }
 #fig-waves svg text { font-size: 12px; }
+
+/* =================================================================== live map: lighter panel and legend */
+.d3-row > summary { cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; padding: .4rem 0 .2rem; font-size: .9rem; font-weight: 600; }
+.d3-row > summary::-webkit-details-marker { display: none; }
+.d3-row > summary::after { content: "▾"; font-size: .85rem; transition: transform .15s ease; } .d3-row:not([open]) > summary::after { transform: rotate(-90deg); }
+.d3-row .d3-open { margin-top: .35rem; }
+@media (max-width: 760px) {           /* phones: the closed legend shows only the background colours; a tap shows the rest */
+  html body .mapview .wx-legend:not(.open) { width: min(48vw, 190px); padding: 6px 9px; font-size: .7rem; }
+  html body .mapview .wx-legend:not(.open) .ends ~ * { display: none; }
+  html body .mapview .wx-legend:not(.open)::after { display: none; }
+  html body .mapview .wx-legend:not(.open) p { margin: 0 0 3px; }
+  html body .mapview .wx-legend:not(.open) .bar { height: 7px; }
+}

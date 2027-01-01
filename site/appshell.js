@@ -115,12 +115,24 @@
     const v = (($('link[href^="app.css"]') || {}).href || "").split("v=")[1] || "1";
     window.addEventListener("load", () => navigator.serviceWorker.register(`sw.js?v=${v}`).catch(() => { /* offline support is optional */ }));
   }
+  // ------------------------------------------------------------------ the guide (guidekb.js + guide.js) loads after the page,
+  // or at once if its button is pressed first: about 120 kB of code the first screen does not need
+  {
+    let P = null;
+    const add = (name) => new Promise((ok, no) => { const me = (document.querySelector('script[src*="appshell.js"]') || {}).src || "";
+      const sc = document.createElement("script"); sc.src = name + (me.includes("?") ? me.slice(me.indexOf("?")) : ""); sc.onload = ok; sc.onerror = no; document.body.append(sc); });
+    window.TCGuideLoad = () => P || (P = add("guidekb.js").then(() => add("guide.js")).catch((e) => { P = null; throw e; }));
+    const fab = document.getElementById("guide-fab");
+    if (fab) fab.addEventListener("click", (e) => { if (window.TCGuide) return; e.stopImmediatePropagation(); window.TCGuideLoad().then(() => fab.click()).catch(() => {}); }, true);
+    const idle = () => (window.requestIdleCallback ? requestIdleCallback(() => window.TCGuideLoad().catch(() => {}), { timeout: 4000 }) : setTimeout(() => window.TCGuideLoad().catch(() => {}), 1500));
+    if (document.readyState === "complete") idle(); else window.addEventListener("load", idle, { once: true });
+  }
 
   // ------------------------------------------------------------------ map: tidy controls
   function mapTidy() {
     const panel = $("#layers-panel"), tog = $("#ly-toggle");
-    if (panel && tog && innerWidth > 900 && !panel.dataset.init) {           // desktop: the layers panel starts open
-      panel.dataset.init = "1"; panel.classList.add("open"); tog.setAttribute("aria-expanded", "true");
+    if (panel && tog && !panel.dataset.init) {                               // every screen: the map starts clear, Layers opens on demand
+      panel.dataset.init = "1"; panel.classList.remove("open"); tog.setAttribute("aria-expanded", "false");
     }
     const lg = $("#wx-legend");
     if (lg && !lg.dataset.init) {                                             // the legend shows its colour bars; a tap shows the explanations

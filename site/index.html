@@ -21,19 +21,33 @@
 <meta name="twitter:description" content="Live winds, oceans, forecasts and impacts for every tropical cyclone on Earth.">
 <meta name="twitter:image" content="__SITE_URL__og-image.png">
 <link rel="alternate" type="application/rss+xml" title="Active tropical cyclones" href="feed.xml">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.145.0/Build/Cesium/Widgets/widgets.css" media="(pointer: fine) and (min-width: 901px)">
+<link rel="preload" href="vendor/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="vendor/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css?v=__BUILD__">
 <link rel="stylesheet" href="shell.css?v=__BUILD__">
 <link rel="stylesheet" href="app.css?v=__BUILD__">
+<link rel="stylesheet" href="polish.css?v=__BUILD__">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#8fd3ff">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="TCView">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<script>/* fast start. Opening the live map: fetch its weather data and the globe picture straight away, while the
+   page's code is still downloading (the map picks them up when it starts). Opening another page: keep the Today
+   page's pictures from downloading in the background. */
+(function () { try {
+  var h = location.hash.slice(1), path = h.split("?")[0], away = /(^|&)storm=/.test(h) || ["map", "storms", "learn", "about"].indexOf(path) >= 0;
+  if (away) document.documentElement.classList.add("boot-away");
+  if (path !== "map") return;
+  var E = window.__early = { bins: {} }, lite = matchMedia("(max-width: 900px), (pointer: coarse)").matches;
+  (E.img = new Image()).src = lite ? "vendor/earth/day_2k.jpg" : "vendor/earth/day.jpg";
+  E.meta = fetch("data/wx/meta.json?t=" + Date.now()).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); });
+  E.meta.then(function (M) { if (M.format !== "bin-v2") return; var i = M.now || 0, c = encodeURIComponent(M.cycle);
+    ["t" + i + (M.sfa && M.sfa.length ? "_sfa" : "_sfc") + ".bin?c=" + c, "t" + i + "_l850.bin?c=" + c].forEach(function (u) {
+      E.bins["data/wx/" + u] = fetch("data/wx/" + u).then(function (r) { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }); }); }).catch(function () {});
+} catch (e) { /* the page works without this */ } })();</script>
+<style>.boot-away #view-today { display: none; }</style>
 <script>/* sky theme before first paint: dawn 05-08, day 08-17, dusk 17-20, night 20-05 (local time) */
 (function(){var p="auto";try{p=localStorage.getItem("tc-sky")||"auto";}catch(e){}
 var h=new Date().getHours(),t=p!=="auto"?p:(h>=5&&h<8?"dawn":h>=8&&h<17?"day":h>=17&&h<20?"dusk":"night");
@@ -136,7 +150,7 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
 <!-- ======================= TODAY ======================= -->
 <section id="view-today" class="view today" aria-labelledby="t-headline">
   <div class="hero">
-    <img class="hero-bg" id="t-sat" src="hero-flow.jpg" alt="" decoding="async">
+    <img class="hero-bg" id="t-sat" src="hero-flow.jpg" alt="" decoding="async" loading="lazy">
     <div class="hero-text">
       <p class="hero-kicker"><span class="live-dot" aria-hidden="true"></span><span id="t-updated"></span></p>
       <h1 id="t-headline">Checking today's tropical cyclones…</h1>
@@ -158,12 +172,6 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
     <p class="hero-credit" id="t-sat-cap"></p>
   </div>
 
-  <nav class="feat-row" aria-label="What you can do here">
-    <a class="feat" href="#storms"><img src="img/tc.jpg" alt="" loading="lazy" decoding="async" width="480" height="450"><span class="feat-t"><b data-i18n="ft.1">Live cyclone monitoring</b><span data-i18n="ft.1s">Every active storm, its track and strength, updated daily.</span></span><span class="feat-go"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></a>
-    <a class="feat" href="#map"><img src="img/atmos.jpg" alt="" loading="lazy" decoding="async" width="480" height="450"><span class="feat-t"><b data-i18n="ft.2">Atmosphere and ocean</b><span data-i18n="ft.2s">Winds, rain, sea temperature, waves and currents in 3D.</span></span><span class="feat-go"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></a>
-    <a class="feat" href="#storms" data-stage="map"><img src="img/wind.jpg" alt="" loading="lazy" decoding="async" width="480" height="450"><span class="feat-t"><b data-i18n="ft.3">Forecasts and ensembles</b><span data-i18n="ft.3s">Where a storm may go, from the 31 runs of NOAA's ensemble.</span></span><span class="feat-go"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></a>
-    <a class="feat" href="#storms" data-stage="impact"><img src="img/impact.jpg" alt="" loading="lazy" decoding="async" width="480" height="450"><span class="feat-t"><b data-i18n="ft.4">Storm impacts and exposure</b><span data-i18n="ft.4s">Who and what lies in the path: people, towns and coasts.</span></span><span class="feat-go"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></a>
-  </nav>
 
   <div class="today-grid">
     <section class="place" aria-labelledby="place-h">
@@ -180,18 +188,23 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
     <section class="storms-today" aria-labelledby="st-h">
       <h2 id="st-h" data-i18n="st.h">Storms right now</h2>
       <ol id="t-storms" class="rows"></ol>
+      <nav class="st-links" aria-label="Storm analysis">
+        <a href="#storms" data-stage="map" data-i18n="stl.track">Tracks and forecasts</a>
+        <a href="#storms" data-stage="flow" data-i18n="stl.3d">3D structure</a>
+        <a href="#storms" data-stage="impact" data-i18n="stl.impact">Impacts</a>
+      </nav>
     </section>
   </div>
 
   <section class="explore" aria-labelledby="ex-h">
     <div class="sec-head"><h2 id="ex-h" data-i18n="ex.h">Explore the Earth system</h2><a class="sec-link" href="#map"><span data-i18n="ex.all">All map layers</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></div>
-    <div class="ex-row">
-    <button type="button" class="ex" data-href="#storms"><img src="img/tc.jpg" alt="" loading="lazy" decoding="async" width="480" height="450"><span class="ex-l"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a2 2 0 1 0 0-.01"/><path d="M12 4a8 8 0 0 1 7.5 5.2M12 20a8 8 0 0 1-7.5-5.2M20 12a8 8 0 0 1-5.2 7.5M4 12a8 8 0 0 1 5.2-7.5"/></svg><span data-i18n="ex.tc">Tropical cyclones</span></span></button>
-    <button type="button" class="ex" data-scene="wind"><img src="img/wind.jpg" alt="" loading="lazy" decoding="async" width="480" height="450"><span class="ex-l"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h11a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h8"/></svg><span data-i18n="ex.wind">Wind fields</span></span></button>
-    <button type="button" class="ex" data-scene="cur"><img src="img/currents.jpg" alt="" loading="lazy" decoding="async" width="480" height="450"><span class="ex-l"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9c3-3 6 3 9 0s6 3 9 0M3 15c3-3 6 3 9 0s6 3 9 0"/></svg><span data-i18n="ex.cur">Ocean currents</span></span></button>
-    <button type="button" class="ex" data-scene="waves"><img src="img/eqwaves.jpg" alt="" loading="lazy" decoding="async" width="480" height="450"><span class="ex-l"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h4l2-6 4 12 3-8 2 2h5"/></svg><span data-i18n="ex.eqw">Equatorial waves</span></span></button>
-    <button type="button" class="ex" data-scene="sea"><img src="img/ocean.jpg" alt="" loading="lazy" decoding="async" width="480" height="450"><span class="ex-l"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 16c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 5 2M2 10c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 5 2"/></svg><span data-i18n="ex.sea">Ocean waves</span></span></button>
-    <button type="button" class="ex" data-scene="con"><img src="img/contrails.jpg" alt="" loading="lazy" decoding="async" width="480" height="450"><span class="ex-l"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4 10 10M21 4l-4 9-3-3-6 2 2-3M3 20l6-6M6 21l5-5"/></svg><span data-i18n="ex.con">Contrails</span></span></button>
+    <div class="ex-row" id="ex-topics">
+    <button type="button" class="ex" data-topic="cyclones"><img src="img/tc.jpg" alt="" loading="lazy" decoding="async" width="480" height="450"><span class="ex-l"><svg viewBox="0 0 24 24" aria-hidden="true"></svg><span class="ex-tx"><b></b><small></small></span></span></button>
+    <button type="button" class="ex" data-topic="wind"><img src="img/wind.jpg" alt="" loading="lazy" decoding="async" width="480" height="450"><span class="ex-l"><svg viewBox="0 0 24 24" aria-hidden="true"></svg><span class="ex-tx"><b></b><small></small></span></span></button>
+    <button type="button" class="ex" data-topic="rain"><img src="img/atmos.jpg" alt="" loading="lazy" decoding="async" width="480" height="450"><span class="ex-l"><svg viewBox="0 0 24 24" aria-hidden="true"></svg><span class="ex-tx"><b></b><small></small></span></span></button>
+    <button type="button" class="ex" data-topic="ocean"><img src="img/ocean.jpg" alt="" loading="lazy" decoding="async" width="480" height="450"><span class="ex-l"><svg viewBox="0 0 24 24" aria-hidden="true"></svg><span class="ex-tx"><b></b><small></small></span></span></button>
+    <button type="button" class="ex" data-topic="climate"><img src="img/eqwaves.jpg" alt="" loading="lazy" decoding="async" width="480" height="450"><span class="ex-l"><svg viewBox="0 0 24 24" aria-hidden="true"></svg><span class="ex-tx"><b></b><small></small></span></span></button>
+    <button type="button" class="ex" data-topic="heat"><img src="img/contrails.jpg" alt="" loading="lazy" decoding="async" width="480" height="450"><span class="ex-l"><svg viewBox="0 0 24 24" aria-hidden="true"></svg><span class="ex-tx"><b></b><small></small></span></span></button>
     </div>
   </section>
 
@@ -351,7 +364,14 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
 
 <!-- ======================= LIVE MAP ======================= -->
 <section id="view-map" class="view mapview" aria-label="Live map of the atmosphere">
-  <button type="button" class="ly-toggle" id="ly-toggle" aria-expanded="false" aria-controls="layers-panel" data-i18n="ly.h">Layers</button>
+  <div class="topics" id="topics">
+    <div class="tp-row" id="tp-row" role="group" aria-label="Map topics"></div>
+    <div class="tp-layer"><button type="button" class="tp-cur" id="tp-cur" aria-haspopup="true" aria-expanded="false" aria-controls="tp-chips"><span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      <div class="tp-menu" id="tp-chips" role="menu" hidden></div></div>
+  </div>
+  <button type="button" class="ly-toggle" id="ly-toggle" aria-expanded="false" aria-controls="layers-panel" data-i18n="ly.all">All layers</button>
+  <section class="lyinfo" id="lyinfo" hidden aria-labelledby="lyinfo-h"><button type="button" class="tb close" id="lyinfo-x" aria-label="Close">×</button>
+    <h3 id="lyinfo-h"></h3><dl id="lyinfo-dl"></dl><button type="button" class="btn ghost" id="lyinfo-copy">Copy a link to this view</button></section>
   <div class="centre-read" id="centre-read" hidden><span class="cross" aria-hidden="true"></span><div id="centre-text"></div></div>
   <div id="wx" class="wx-stage" role="img" aria-label="Flat map with wind streamlines and weather layers" hidden></div>
   <div id="wx3d" class="wx-stage" role="img" aria-label="3D globe with wind streamlines at the chosen height"></div>
@@ -364,13 +384,12 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
     </div>
       <label class="tgl" id="stack-row"><input type="checkbox" id="ly-stack"> <span data-i18n="v.stack">All heights at once (3D vortex)</span></label>
       <label class="tgl" id="vert-row"><input type="checkbox" id="ly-vert"> <span data-i18n="v.vert">Add vertical motion (resultant 3D wind)</span></label>
-      <div class="d3-row" id="d3-row" hidden>
+      <details class="d3-row" id="d3-row" hidden><summary data-i18n="d3.more">More 3D views</summary>
         <button type="button" class="d3-open" id="cu-open"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 20 6-11 4 6 3-4 5 9z"/><path d="M15 6h.01"/></svg><span data-i18n="cu.open">Close-up map: terrain, streets, buildings</span></button>
         <button type="button" class="d3-open" id="d3-open"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 7.5v9L12 21l9-4.5v-9z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/></svg><span data-i18n="d3.open">3D clouds and sky here</span></button>
-        <label class="tgl d3-deep"><input type="checkbox" id="ly-terrain" checked> <span data-i18n="tr.globe">Realistic terrain when zoomed in (tilt with right-drag or two fingers)</span></label>
-        <label class="tgl d3-deep"><input type="checkbox" id="ly-deep"> <span data-i18n="d3.deep">Zoom in on the globe to go to the close-up map</span></label>
-        <p class="d3-note" data-i18n="d3.note">The close-up map shows real terrain, streets, place names and 3D buildings with this map's weather on top. The 3D box shows the clouds in 3D, where you can also stand on the ground and look at the sky. Each loads only when opened.</p>
-      </div>
+        <label class="tgl d3-deep"><input type="checkbox" id="ly-terrain" checked> <span data-i18n="tr.globe">Terrain when zoomed in</span></label>
+        <label class="tgl d3-deep"><input type="checkbox" id="ly-deep"> <span data-i18n="d3.deep">Zooming in opens the close-up map</span></label>
+      </details>
       <div class="modelseg" role="group" aria-label="Weather model">
       <span data-i18n="md.h">Model</span>
       <button type="button" class="seg2" data-model="gfs" aria-pressed="true">NOAA GFS</button>
@@ -378,7 +397,7 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
     </div>
       <button type="button" class="tb wide" id="copy-view" data-i18n="ly.copy">Copy a link to this view</button>
     </details>
-    <details class="lgrp" open><summary data-i18n="gp.find">Find a place and scenes</summary>
+    <details class="lgrp"><summary data-i18n="gp.find">Find a place and scenes</summary>
       <form class="placefind" id="placefind" role="search"><label class="sr" for="pf-q">Find a place</label>
       <input id="pf-q" list="pf-list" autocomplete="off" placeholder="Find a place, or lat, lon" data-i18n-ph="pf.ph"><datalist id="pf-list"></datalist>
       <button type="submit" class="tb" aria-label="Go">→</button><button type="button" class="tb" id="pf-reset" data-i18n="pf.reset" title="Back to the whole globe">Reset</button></form>
@@ -391,14 +410,14 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
       <button type="button" class="chip-l" data-scene="waves" data-i18n="sc.waves">Tropical waves</button>
       <button type="button" class="chip-l" data-scene="con" data-i18n="sc.con">Contrails</button></div>
     </details>
-    <details class="lgrp" open><summary data-i18n="gp.lines">Moving lines</summary>
+    <details class="lgrp"><summary data-i18n="gp.lines">Moving lines</summary>
       <label class="tgl"><input type="checkbox" id="ly-wind" checked> <span data-i18n="ly.wind">Wind flow</span></label>
       <label class="opt"><input type="radio" name="flow" value="wind" checked> <span data-i18n="fl.wind">Wind at this height</span></label>
       <label class="opt"><input type="radio" name="flow" value="waves"> <span data-i18n="fl.waves">Ocean waves (direction of travel)</span></label>
       <label class="opt"><input type="radio" name="flow" value="currents"> <span data-i18n="fl.currents">Ocean surface currents</span></label>
       <label class="tgl"><input type="checkbox" id="ly-flowcol" checked> <span data-i18n="fl.colour">Colour the moving lines by speed</span></label>
     </details>
-    <details class="lgrp" open><summary data-i18n="gp.colour">Colour the map by</summary>
+    <details class="lgrp"><summary data-i18n="gp.colour">Colour the map by</summary>
       <p class="lsub" data-i18n="gp.atm">Atmosphere</p>
 <label class="opt"><input type="radio" name="scalar" value="speed" checked> <span data-i18n="ly.speed">Wind speed</span></label>
       <label class="opt"><input type="radio" name="scalar" value="pwat"> <span data-i18n="ly.pwat">Water vapour in the air</span></label>
@@ -438,7 +457,6 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
       <label class="tgl"><input type="checkbox" id="ly-cont" checked> <span id="ly-cont-label">Pressure: isobars, highs and lows</span></label>
       <label class="tgl"><input type="checkbox" id="ly-storms" checked> <span data-i18n="ly.storms">Tropical cyclones</span></label>
       <label class="tgl"><input type="checkbox" id="ly-labels" checked> <span data-i18n="ly.labels">Place names</span></label>
-      <label class="tgl"><input type="checkbox" id="ly-towns"> <span data-i18n="ly.towns">Coastal towns: 5-day forecast</span></label>
     </details>
     <details class="lgrp"><summary data-i18n="gp.explain">Explain the circulation</summary>
       <button type="button" class="chip" data-ov="cells" aria-pressed="false" data-i18n="ov.cells">Hadley, Ferrel and polar cells</button>
@@ -470,13 +488,15 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
 <!-- ======================= STORM ANALYSIS (research dashboard) ======================= -->
 <section id="view-analysis" class="view analysis" aria-label="Storm analysis">
   <div class="subbar">
-    <p class="muted small">3D flow, environment, forecast, history and impact for each storm.</p>
+    <p class="muted small an-start" data-i18n="an.start">Pick a storm on the left. Its strength and surroundings are on the right; the views in the middle show its track, 3D structure and impacts.</p>
     <nav class="menu" aria-label="Analysis tools">
-      <button type="button" data-open="season">Season</button>
-      <button type="button" data-open="archive">Archive</button>
-      <button type="button" data-open="guide">Reading the 3D view</button>
-      <button type="button" data-open="method">Impact method</button>
-      <button type="button" data-open="about">About</button>
+      <span class="menu-g" data-i18n="an.past">Past storms</span>
+      <button type="button" data-open="season" data-i18n="an.season">Season</button>
+      <button type="button" data-open="archive" data-i18n="an.archive">Archive</button>
+      <span class="menu-g" data-i18n="an.how">How it works</span>
+      <button type="button" data-open="guide" data-i18n="an.guide">Reading the 3D view</button>
+      <button type="button" data-open="method" data-i18n="an.method">Impact method</button>
+      <button type="button" data-open="about" data-i18n="an.about">About</button>
     </nav>
   </div>
 <div class="app" id="app">
@@ -499,11 +519,11 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
   <!-- ============ CENTRE: STAGE ============ -->
   <section class="stage" aria-label="Main view">
     <div class="stage-tabs" role="tablist" aria-label="Views">
-      <button role="tab" data-stage="globe" aria-selected="true"><span>1</span>Globe</button>
-      <button role="tab" data-stage="flow" aria-selected="false"><span>2</span>3D flow</button>
-      <button role="tab" data-stage="map" aria-selected="false"><span>3</span>Track map</button>
-      <button role="tab" data-stage="compare" aria-selected="false"><span>4</span>Compare</button>
-      <button role="tab" data-stage="impact" aria-selected="false"><span>5</span>Impact</button>
+      <button role="tab" data-stage="globe" aria-selected="true" data-i18n="an.world">World</button>
+      <button role="tab" data-stage="map" aria-selected="false" data-i18n="an.track">Track and forecast</button>
+      <button role="tab" data-stage="flow" aria-selected="false" data-i18n="an.3d">3D structure</button>
+      <button role="tab" data-stage="impact" aria-selected="false" data-i18n="an.impact">Impacts</button>
+      <button role="tab" data-stage="compare" aria-selected="false" data-i18n="an.compare">Compare storms</button>
     </div>
     <div class="pane" id="pane-globe">
       <div id="cesium" class="cesium" role="img" aria-label="High-resolution globe with active tropical cyclones" hidden></div>
@@ -640,39 +660,9 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
   <article class="essay">
     <h1 id="learn-h" data-i18n="learn.h">How the atmosphere makes and moves tropical cyclones</h1>
     <p class="lede" data-i18n="learn.lede">Short explanations of how cyclones form, strengthen and do harm, how to read every view on this site, and what the models can and cannot tell you. Each one links to today's live map, and there is a lab where you can build a cyclone from its ingredients.</p>
-    <nav class="l-toc" aria-label="On this page"><a href="#l-cells" data-i18n="toc.1">Circulation cells</a><a href="#l-walker" data-i18n="toc.2">Walker and El Niño</a><a href="#l-tc" data-i18n="toc.3">What a cyclone needs</a><a href="#l-game" data-i18n="toc.4">Cyclone lab</a><a href="#l-ri" data-i18n="toc.9">Rapid intensification</a><a href="#l-surge" data-i18n="toc.5">Surge and extreme rain</a><a href="#l-waves" data-i18n="toc.10">MJO and equatorial waves</a><a href="#l-ar" data-i18n="toc.8">Rivers in the sky and aerosols</a><a href="#l-3d" data-i18n="toc.11">Reading the 3D storm</a><a href="#l-ens" data-i18n="toc.12">Forecasts and uncertainty</a><a href="#l-con" data-i18n="toc.13">Contrails and climate</a><a href="#l-scale" data-i18n="toc.6">How strong is it?</a><a href="#l-read" data-i18n="toc.7">Reading the map</a><a href="#l-limits" data-i18n="toc.14">What models can't do</a></nav>
+    <nav class="l-toc" aria-label="On this page"><p class="toc-ch" data-ch="cyclones">Cyclones</p><a href="#l-tc" data-i18n="toc.3">What a cyclone needs</a><a href="#l-game" data-i18n="toc.4">Cyclone lab</a><a href="#l-ri" data-i18n="toc.9">Rapid intensification</a><a href="#l-scale" data-i18n="toc.6">How strong is it?</a><a href="#l-surge" data-i18n="toc.5">Surge and extreme rain</a><a href="#l-3d" data-i18n="toc.11">Reading the 3D storm</a><a href="#l-ens" data-i18n="toc.12">Forecasts and uncertainty</a><p class="toc-ch" data-ch="wind">Wind</p><a href="#l-cells" data-i18n="toc.1">Circulation cells</a><p class="toc-ch" data-ch="rain">Rain</p><a href="#l-ar" data-i18n="toc.8">Rivers in the sky and aerosols</a><p class="toc-ch" data-ch="climate">Climate</p><a href="#l-walker" data-i18n="toc.2">Walker and El Niño</a><a href="#l-waves" data-i18n="toc.10">MJO and equatorial waves</a><p class="toc-ch" data-ch="heat">Heat and air</p><a href="#l-con" data-i18n="toc.13">Contrails and climate</a><p class="toc-ch" data-ch="site">Using this site</p><a href="#l-read" data-i18n="toc.7">Reading the map</a><a href="#l-limits" data-i18n="toc.14">What models can't do</a></nav>
 
-    <section id="l-cells" aria-labelledby="l1">
-      <h2 id="l1" data-i18n="learn.h1">The three circulation cells</h2>
-      <p>The tropics receive far more sunlight than the poles. The atmosphere evens this out by turning over in three great loops in each hemisphere.</p>
-      <figure class="diagram" id="fig-cells"></figure>
-      <p>In the <strong>Hadley cell</strong>, air rises near the equator, where the trade winds meet in a band of towering clouds called the
-        Intertropical Convergence Zone (ITCZ). It flows towards the poles high up, sinks around 30° latitude, and returns along the surface as the trade winds.
-        That sinking air makes the subtropical highs and many of the world's deserts. The <strong>Ferrel cell</strong> between about 30° and 60° is driven
-        by the other two; at the surface it gives the westerlies. The <strong>polar cell</strong> sinks cold air over the poles.</p>
-      <p>Most tropical cyclones form on the equator side of the subtropical highs, in the moist air of the Hadley cell, and are steered by the winds around those highs.</p>
-      <button type="button" class="btn" data-goto="cells">Show the cells on the live map</button>
-      <a class="see-map" href="#map?view=2d&ov=cells&level=1000&layer=pwat" data-i18n="see.cells">See the cells and trade winds on the live map →</a>
-      <div class="quiz" data-quiz="cells"></div>
-    </section>
-
-    <section id="l-walker" aria-labelledby="l2">
-      <h2 id="l2" data-i18n="learn.h2">The Walker circulation, El Niño and the Indian Ocean Dipole</h2>
-      <p>Along the equator there is a second, east–west loop. Normally the trade winds push warm water to the western Pacific, where air rises and rain is heavy;
-        it sinks over the cooler eastern Pacific. This is the <strong>Walker circulation</strong>.</p>
-      <figure class="diagram" id="fig-walker"></figure>
-      <p>During <strong>El Niño</strong> the trade winds weaken, warm water spreads east, and the rising branch shifts towards the central Pacific. During
-        <strong>La Niña</strong> the normal pattern is stronger. Scientists track this with the sea temperature in the <strong>Niño 3.4 region</strong>
-        (5°S–5°N, 170°W–120°W): half a degree above or below normal for several months marks El Niño or La Niña.</p>
-      <p>The Indian Ocean has its own see-saw, the <strong>Indian Ocean Dipole</strong>, measured by the difference in sea temperature between a western and an eastern box.
-        Both patterns shift where and how often cyclones form, including over the Bay of Bengal and the Arabian Sea.</p>
-      <p id="l-enso-now" class="now-note" hidden></p>
-      <button type="button" class="btn" data-goto="walker">Show the Walker circulation</button>
-      <button type="button" class="btn ghost" data-goto="nino">Show the Niño 3.4 and dipole regions</button>
-      <a class="see-map" href="#map?view=2d&ov=walker,nino&level=1000&layer=sst&lon=-150&lat=0&z=1.3" data-i18n="see.walker">See the Walker loop over today\'s Pacific →</a>
-      <div class="quiz" data-quiz="walker"></div>
-    </section>
-
+    <div class="l-chap" data-ch="cyclones"><svg viewBox="0 0 24 24" aria-hidden="true"></svg><span class="l-chap-t">Cyclones</span><a class="l-chap-map" href="#map?topic=cyclones" data-topic="cyclones">Open on the live map</a></div>
     <section id="l-tc" aria-labelledby="l3">
       <h2 id="l3" data-i18n="learn.h3">What a tropical cyclone needs</h2>
       <figure class="diagram" id="fig-tc"></figure>
@@ -685,10 +675,9 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
       <p>When these come together, warm moist air rises in thunderstorms, the pressure falls, the winds speed up and draw in more moist air. In the strongest storms
         an eye forms: a calm, clear centre surrounded by the eyewall, where the winds are fiercest.</p>
       <button type="button" class="btn" data-goto="sst">Show sea surface temperature</button>
-      <a class="see-map" href="#map?view=2d&layer=sst&level=1000&lon=85&lat=12&z=1.6" data-i18n="see.sst">See today\'s warm sea around India →</a> <a class="see-map" href="#map?view=3d&layer=shear&level=850" data-i18n="see.shear">See today\'s wind shear →</a>
+      <a class="see-map" href="#map?view=2d&layer=sst&level=1000&lon=85&lat=12&z=1.6" data-i18n="see.sst">See today's warm sea around India →</a> <a class="see-map" href="#map?view=3d&layer=shear&level=850" data-i18n="see.shear">See today's wind shear →</a>
       <div class="quiz" data-quiz="tc"></div>
     </section>
-
     <section id="l-game" aria-labelledby="lg-h">
       <h2 id="lg-h" data-i18n="learn.hg">Could a cyclone form here? Try it</h2>
       <p data-i18n="lg.intro">Move the sliders and watch what happens. These are the conditions forecasters check every day.</p>
@@ -711,8 +700,6 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
         </div>
       </div>
     </section>
-
-
     <section id="l-ri" aria-labelledby="l8">
       <h2 id="l8" data-i18n="learn.h8">Rapid intensification: when a storm explodes</h2>
       <p>Most cyclones strengthen over several days. Some jump: forecasters call it <strong>rapid intensification (RI)</strong> when the maximum sustained wind rises by at least <strong>30 knots (about 55 km/h) in 24 hours</strong>. Only a small share of forecast periods meet this mark, yet nearly every severe cyclone goes through at least one RI spell. It is the hardest part of a cyclone forecast, and the most dangerous, because a storm can go from moderate to severe in the day before it reaches the coast.</p>
@@ -725,6 +712,21 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
       <p>RI is not always one smooth climb. Some storms intensify, pause for a day while the eyewall rebuilds or a burst of shear passes, and then intensify again. Research calls these <strong>interrupted RI</strong> events; they are common in the Bay of Bengal.</p>
       <p>In Storm analysis, the <em>rapid intensification guidance</em> gives the chance that each active storm will rapidly intensify in the next day. It is an experimental statistical model trained on IBTrACS records, not an official forecast.</p>
       <a class="see-map" href="#map?view=2d&layer=sst&level=1000&lon=88&lat=14&z=1.8">See today's warm water in the Bay of Bengal →</a> <a class="see-map" href="#map?view=3d&layer=shear&level=850">See where the wind shear is weak →</a>
+    </section>
+    <section id="l-scale" aria-labelledby="l4">
+      <div class="quiz" data-quiz="scale" hidden></div>
+      <h2 id="l4" data-i18n="learn.h4">How strong is it?</h2>
+      <p>Different agencies average the wind over different times, so their numbers differ slightly. In the North Indian Ocean, the India Meteorological Department uses these classes (3-minute winds):</p>
+      <table class="scale">
+        <tr><th>Class</th><th>Wind</th><th>What it can do</th></tr>
+        <tr><td>Depression, Deep Depression</td><td>31–61 km/h (17–33 kt)</td><td>Heavy rain, rough sea</td></tr>
+        <tr><td>Cyclonic Storm</td><td>62–88 km/h (34–47 kt)</td><td>Damage to huts and trees, very rough sea</td></tr>
+        <tr><td>Severe Cyclonic Storm</td><td>89–117 km/h (48–63 kt)</td><td>Damage to thatched roofs, power and communication lines</td></tr>
+        <tr><td>Very Severe Cyclonic Storm</td><td>118–166 km/h (64–89 kt)</td><td>Extensive damage to weak houses, roads and crops; storm surge</td></tr>
+        <tr><td>Extremely Severe Cyclonic Storm</td><td>167–221 km/h (90–119 kt)</td><td>Large-scale damage; high storm surge</td></tr>
+        <tr><td>Super Cyclonic Storm</td><td>222 km/h or more (120 kt or more)</td><td>Catastrophic damage and surge</td></tr>
+      </table>
+      <p class="muted small">Elsewhere the Saffir–Simpson scale (1-minute winds) is used: category 1 from 119 km/h (64 kt) to category 5 at 252 km/h (137 kt) or more. One knot is 1.852 km/h.</p>
     </section>
     <section id="l-surge" aria-labelledby="l6">
       <h2 id="l6" data-i18n="learn.h6">Storm surge and extreme rain: what kills in a cyclone</h2>
@@ -742,11 +744,71 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
 </svg>
       <p>This is why the head of the Bay of Bengal, with its wide, shallow shelf and low delta, has seen the deadliest surges on Earth, and why the surge index in Storm analysis multiplies onshore wind, shelf shallowness and how low the land is. It ranks coast by susceptibility; it does not forecast water levels.</p>
       <p><strong>Extreme rain</strong> depends less on a storm's strength than on how long it stays. Rainbands drop heavy rain wherever they pass, so a <strong>slow-moving</strong> or stalled storm, even a weak one, can drop a month's rain in a day or two, and moist air pushed up hills adds more. IMD calls 64.5 mm in a day heavy, 115.6 mm very heavy and 204.5 mm extremely heavy: these are the classes in the Impact view's rain maps.</p>
-      <a class="see-map" href="#map?view=2d&layer=rain&t=24&level=1000" data-i18n="see.rain">See tomorrow\'s 6-hour rain on the live map →</a>
+      <a class="see-map" href="#map?view=2d&layer=rain&t=24&level=1000" data-i18n="see.rain">See tomorrow's 6-hour rain on the live map →</a>
       <div class="quiz" data-quiz="surge"></div>
     </section>
+    <section id="l-3d" aria-labelledby="l10">
+      <h2 id="l10" data-i18n="learn.h10">Reading the 3D storm view</h2>
+      <p>Storm analysis → 3D flow shows a box about 1500 km wide centred on the storm, from the sea surface up to the 200 hPa level, about 12 km high. The data come from NOAA's GFS model every six hours, and the box follows the storm through its whole life. You can turn it, zoom, play it in time and change what is shown.</p>
+      <ul>
+        <li><strong>Clouds</strong> show very humid air (above the humidity threshold in the legend), drawn thicker where air rises. In a mature storm they form spiral rainbands, a ring of deep cloud around the eye and a broad sheet of high cloud spreading out at the top: the outflow.</li>
+        <li><strong>The vortex column</strong> is where the air spins fastest (high relative vorticity). In a healthy storm it stands upright; when wind shear is strong, it tilts and the storm usually weakens.</li>
+        <li><strong>Rising air</strong> marks the strongest updrafts, in the eyewall and the rainbands.</li>
+        <li><strong>Particles</strong> move with the wind, coloured by speed: they spiral in near the surface and out near the top.</li>
+        <li><strong>The floor</strong> is the wind speed near the sea surface, with the coast drawn on top.</li>
+      </ul>
+      <p>Zoom all the way in, or press <em>Sky</em>, to stand on the surface and look up at the clouds, with the sky coloured by the real position of the sun. On the live map, zoom in on the 3D globe and real terrain appears on it, lit by the sun at the map's time; tilt it to see mountains against the sky. The close-up map (in Layers) adds streets and 3D buildings, and its <em>3D clouds</em> button opens the same kind of 3D box around that spot, with relief and a satellite floor. Tap the floor to read the height, the kind of terrain and the nearest town. In the <em>Structure</em> style each feature has its own colour (violet vortex column, orange rising air, grey-white moist air), lighter higher up; the hPa axis on the box gives the heights. Numbers on the legend give the thresholds used, and you can change them in the panel. The model grid is 0.5°, about 55 km, so the eye and eyewall look broader and weaker than they really are. Use the record button to save the view as a video.</p>
+    </section>
+    <section id="l-ens" aria-labelledby="l11">
+      <h2 id="l11" data-i18n="learn.h11">Forecasts and uncertainty</h2>
+      <p>No forecast is certain, and good forecasts say how uncertain they are. An <strong>ensemble</strong> runs the same model many times, each time with a small change to the starting weather. NOAA's GEFS has 31 members. Where the members stay close together, the forecast is confident; where they spread apart, it is not.</p>
+      <p>In Storm analysis, the thin lines are the ensemble tracks, and the shaded area shows where most of them go. The <strong>forecast score</strong> compares past forecasts with where the storm actually went: track errors at day 3 are typically a few hundred kilometres, and they grow with lead time. Intensity forecasts are harder still, above all during rapid intensification.</p>
+      <p>Use the spread, not just the middle line. A storm aimed at a coast 400 km from you, with a wide spread, is still your storm.</p>
+    </section>
 
+    <div class="l-chap" data-ch="wind"><svg viewBox="0 0 24 24" aria-hidden="true"></svg><span class="l-chap-t">Wind</span><a class="l-chap-map" href="#map?topic=wind" data-topic="wind">Open on the live map</a></div>
+    <section id="l-cells" aria-labelledby="l1">
+      <h2 id="l1" data-i18n="learn.h1">The three circulation cells</h2>
+      <p>The tropics receive far more sunlight than the poles. The atmosphere evens this out by turning over in three great loops in each hemisphere.</p>
+      <figure class="diagram" id="fig-cells"></figure>
+      <p>In the <strong>Hadley cell</strong>, air rises near the equator, where the trade winds meet in a band of towering clouds called the
+        Intertropical Convergence Zone (ITCZ). It flows towards the poles high up, sinks around 30° latitude, and returns along the surface as the trade winds.
+        That sinking air makes the subtropical highs and many of the world's deserts. The <strong>Ferrel cell</strong> between about 30° and 60° is driven
+        by the other two; at the surface it gives the westerlies. The <strong>polar cell</strong> sinks cold air over the poles.</p>
+      <p>Most tropical cyclones form on the equator side of the subtropical highs, in the moist air of the Hadley cell, and are steered by the winds around those highs.</p>
+      <button type="button" class="btn" data-goto="cells">Show the cells on the live map</button>
+      <a class="see-map" href="#map?view=2d&ov=cells&level=1000&layer=pwat" data-i18n="see.cells">See the cells and trade winds on the live map →</a>
+      <div class="quiz" data-quiz="cells"></div>
+    </section>
 
+    <div class="l-chap" data-ch="rain"><svg viewBox="0 0 24 24" aria-hidden="true"></svg><span class="l-chap-t">Rain</span><a class="l-chap-map" href="#map?topic=rain" data-topic="rain">Open on the live map</a></div>
+    <section id="l-ar" aria-labelledby="l7">
+      <h2 id="l7">Atmospheric rivers, mid-level systems and aerosols</h2>
+      <p><strong>Atmospheric rivers</strong> are long, narrow corridors that carry enormous amounts of water vapour, often thousands of kilometres from the tropics towards the poles. The site measures them with <strong>integrated vapour transport (IVT)</strong>: the moisture in each layer of air multiplied by the wind, added up from the surface to about 9 km. Where IVT is at least 250 kg of water per metre per second along a corridor more than 2000 km long, outside the deep tropics, the map outlines it as an atmospheric river. When they hit mountains, they can bring days of extreme rain.</p>
+      <p><strong>Mid-level systems</strong> at 500 hPa, about 5.5 km up, steer tropical cyclones. The <strong>subtropical ridge</strong>, traced by the 5880 m height line, pushes storms westward along its southern edge; a <strong>trough</strong> or a closed low to the west can turn them north and east. Over India, slow <strong>mid-tropospheric lows</strong> during the monsoon bring very heavy rain.</p>
+      <p><strong>Aerosols</strong> are tiny particles of smoke, dust, sea salt and pollution. NASA's satellites measure how much they dim sunlight (the aerosol optical depth). They seed clouds and can change rainfall; dust from the Sahara can even weaken Atlantic storms by bringing dry, stable air.</p>
+      <a class="see-map" href="#map?view=2d&flow=wind&layer=ivt&level=850&ar=1&lon=-145&lat=35&z=1.25">See today's atmospheric rivers →</a>
+      <a class="see-map" href="#map?view=2d&flow=wind&layer=speed&level=500&mid=1&lon=130&lat=20&z=1.25">See the steering ridge →</a>
+      <a class="see-map" href="#map?view=2d&flow=wind&layer=none&aod=1&lon=60&lat=22&z=1.15">See smoke and dust →</a>
+    </section>
+
+    <div class="l-chap" data-ch="climate"><svg viewBox="0 0 24 24" aria-hidden="true"></svg><span class="l-chap-t">Climate</span><a class="l-chap-map" href="#map?topic=climate" data-topic="climate">Open on the live map</a></div>
+    <section id="l-walker" aria-labelledby="l2">
+      <h2 id="l2" data-i18n="learn.h2">The Walker circulation, El Niño and the Indian Ocean Dipole</h2>
+      <p>Along the equator there is a second, east–west loop. Normally the trade winds push warm water to the western Pacific, where air rises and rain is heavy;
+        it sinks over the cooler eastern Pacific. This is the <strong>Walker circulation</strong>.</p>
+      <figure class="diagram" id="fig-walker"></figure>
+      <p>During <strong>El Niño</strong> the trade winds weaken, warm water spreads east, and the rising branch shifts towards the central Pacific. During
+        <strong>La Niña</strong> the normal pattern is stronger. Scientists track this with the sea temperature in the <strong>Niño 3.4 region</strong>
+        (5°S–5°N, 170°W–120°W): half a degree above or below normal for several months marks El Niño or La Niña.</p>
+      <p>The Indian Ocean has its own see-saw, the <strong>Indian Ocean Dipole</strong>, measured by the difference in sea temperature between a western and an eastern box.
+        Both patterns shift where and how often cyclones form, including over the Bay of Bengal and the Arabian Sea.</p>
+      <p id="l-enso-now" class="now-note" hidden></p>
+      <button type="button" class="btn" data-goto="walker">Show the Walker circulation</button>
+      <button type="button" class="btn ghost" data-goto="nino">Show the Niño 3.4 and dipole regions</button>
+      <a class="see-map" href="#map?view=2d&ov=walker,nino&level=1000&layer=sst&lon=-150&lat=0&z=1.3" data-i18n="see.walker">See the Walker loop over today's Pacific →</a>
+      <div class="quiz" data-quiz="walker"></div>
+    </section>
     <section id="l-waves" aria-labelledby="l9">
       <h2 id="l9" data-i18n="learn.h9">The MJO and equatorial waves: the pulse of the tropics</h2>
       <p>Thunderstorms in the tropics are not spread evenly. They come in huge clusters that travel along the equator, and cyclones are much more likely to form where a cluster is passing.</p>
@@ -770,37 +832,8 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
       <button type="button" class="btn" data-scene="waves">Show the MJO on the live map</button>
       <p id="l-mjo-now" class="now-note" hidden></p>
     </section>
-    <section id="l-ar" aria-labelledby="l7">
-      <h2 id="l7">Atmospheric rivers, mid-level systems and aerosols</h2>
-      <p><strong>Atmospheric rivers</strong> are long, narrow corridors that carry enormous amounts of water vapour, often thousands of kilometres from the tropics towards the poles. The site measures them with <strong>integrated vapour transport (IVT)</strong>: the moisture in each layer of air multiplied by the wind, added up from the surface to about 9 km. Where IVT is at least 250 kg of water per metre per second along a corridor more than 2000 km long, outside the deep tropics, the map outlines it as an atmospheric river. When they hit mountains, they can bring days of extreme rain.</p>
-      <p><strong>Mid-level systems</strong> at 500 hPa, about 5.5 km up, steer tropical cyclones. The <strong>subtropical ridge</strong>, traced by the 5880 m height line, pushes storms westward along its southern edge; a <strong>trough</strong> or a closed low to the west can turn them north and east. Over India, slow <strong>mid-tropospheric lows</strong> during the monsoon bring very heavy rain.</p>
-      <p><strong>Aerosols</strong> are tiny particles of smoke, dust, sea salt and pollution. NASA's satellites measure how much they dim sunlight (the aerosol optical depth). They seed clouds and can change rainfall; dust from the Sahara can even weaken Atlantic storms by bringing dry, stable air.</p>
-      <a class="see-map" href="#map?view=2d&flow=wind&layer=ivt&level=850&ar=1&lon=-145&lat=35&z=1.25">See today's atmospheric rivers →</a>
-      <a class="see-map" href="#map?view=2d&flow=wind&layer=speed&level=500&mid=1&lon=130&lat=20&z=1.25">See the steering ridge →</a>
-      <a class="see-map" href="#map?view=2d&flow=wind&layer=none&aod=1&lon=60&lat=22&z=1.15">See smoke and dust →</a>
-    </section>
 
-
-    <section id="l-3d" aria-labelledby="l10">
-      <h2 id="l10" data-i18n="learn.h10">Reading the 3D storm view</h2>
-      <p>Storm analysis → 3D flow shows a box about 1500 km wide centred on the storm, from the sea surface up to the 200 hPa level, about 12 km high. The data come from NOAA's GFS model every six hours, and the box follows the storm through its whole life. You can turn it, zoom, play it in time and change what is shown.</p>
-      <ul>
-        <li><strong>Clouds</strong> show very humid air (above the humidity threshold in the legend), drawn thicker where air rises. In a mature storm they form spiral rainbands, a ring of deep cloud around the eye and a broad sheet of high cloud spreading out at the top: the outflow.</li>
-        <li><strong>The vortex column</strong> is where the air spins fastest (high relative vorticity). In a healthy storm it stands upright; when wind shear is strong, it tilts and the storm usually weakens.</li>
-        <li><strong>Rising air</strong> marks the strongest updrafts, in the eyewall and the rainbands.</li>
-        <li><strong>Particles</strong> move with the wind, coloured by speed: they spiral in near the surface and out near the top.</li>
-        <li><strong>The floor</strong> is the wind speed near the sea surface, with the coast drawn on top.</li>
-      </ul>
-      <p>Zoom all the way in, or press <em>Sky</em>, to stand on the surface and look up at the clouds, with the sky coloured by the real position of the sun. On the live map, zoom in on the 3D globe and real terrain appears on it, lit by the sun at the map's time; tilt it to see mountains against the sky. The close-up map (in Layers) adds streets and 3D buildings, and its <em>3D clouds</em> button opens the same kind of 3D box around that spot, with relief, a satellite floor and towns. Tap the floor to read the height, the kind of terrain and the nearest town. In the <em>Structure</em> style each feature has its own colour (violet vortex column, orange rising air, grey-white moist air), lighter higher up; the hPa axis on the box gives the heights. Numbers on the legend give the thresholds used, and you can change them in the panel. The model grid is 0.5°, about 55 km, so the eye and eyewall look broader and weaker than they really are. Use the record button to save the view as a video.</p>
-    </section>
-
-    <section id="l-ens" aria-labelledby="l11">
-      <h2 id="l11" data-i18n="learn.h11">Forecasts and uncertainty</h2>
-      <p>No forecast is certain, and good forecasts say how uncertain they are. An <strong>ensemble</strong> runs the same model many times, each time with a small change to the starting weather. NOAA's GEFS has 31 members. Where the members stay close together, the forecast is confident; where they spread apart, it is not.</p>
-      <p>In Storm analysis, the thin lines are the ensemble tracks, and the shaded area shows where most of them go. The <strong>forecast score</strong> compares past forecasts with where the storm actually went: track errors at day 3 are typically a few hundred kilometres, and they grow with lead time. Intensity forecasts are harder still, above all during rapid intensification.</p>
-      <p>Use the spread, not just the middle line. A storm aimed at a coast 400 km from you, with a wide spread, is still your storm.</p>
-    </section>
-
+    <div class="l-chap" data-ch="heat"><svg viewBox="0 0 24 24" aria-hidden="true"></svg><span class="l-chap-t">Heat and air</span><a class="l-chap-map" href="#map?topic=heat" data-topic="heat">Open on the live map</a></div>
     <section id="l-con" aria-labelledby="l12">
       <h2 id="l12" data-i18n="learn.h12">Contrails and climate</h2>
       <p>The white lines behind aircraft are <strong>contrails</strong>: hot, moist engine exhaust that mixes with very cold air and freezes into ice crystals. Whether they form depends on the temperature and humidity at cruise height (about 9 to 12 km). This is the <strong>Schmidt–Appleman criterion</strong>, which the live map draws as the formation layer.</p>
@@ -808,22 +841,8 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
       <p>The <strong>contrail warming</strong> layer runs the open CoCiP model (pycontrails) on GFS forecasts and rates each place on the 0 to 4 scale used in Google's contrail work: 0 means a contrail there would barely matter, 4 means it would warm strongly. A small share of flights cause most of the warming, so avoiding these regions, by flying a little higher or lower, is one of the cheapest ways to cut aviation's climate effect.</p>
       <button type="button" class="btn" data-scene="con">Show contrail warming on the live map</button>
     </section>
-    <section id="l-scale" aria-labelledby="l4">
-      <div class="quiz" data-quiz="scale" hidden></div>
-      <h2 id="l4" data-i18n="learn.h4">How strong is it?</h2>
-      <p>Different agencies average the wind over different times, so their numbers differ slightly. In the North Indian Ocean, the India Meteorological Department uses these classes (3-minute winds):</p>
-      <table class="scale">
-        <tr><th>Class</th><th>Wind</th><th>What it can do</th></tr>
-        <tr><td>Depression, Deep Depression</td><td>31–61 km/h (17–33 kt)</td><td>Heavy rain, rough sea</td></tr>
-        <tr><td>Cyclonic Storm</td><td>62–88 km/h (34–47 kt)</td><td>Damage to huts and trees, very rough sea</td></tr>
-        <tr><td>Severe Cyclonic Storm</td><td>89–117 km/h (48–63 kt)</td><td>Damage to thatched roofs, power and communication lines</td></tr>
-        <tr><td>Very Severe Cyclonic Storm</td><td>118–166 km/h (64–89 kt)</td><td>Extensive damage to weak houses, roads and crops; storm surge</td></tr>
-        <tr><td>Extremely Severe Cyclonic Storm</td><td>167–221 km/h (90–119 kt)</td><td>Large-scale damage; high storm surge</td></tr>
-        <tr><td>Super Cyclonic Storm</td><td>222 km/h or more (120 kt or more)</td><td>Catastrophic damage and surge</td></tr>
-      </table>
-      <p class="muted small">Elsewhere the Saffir–Simpson scale (1-minute winds) is used: category 1 from 119 km/h (64 kt) to category 5 at 252 km/h (137 kt) or more. One knot is 1.852 km/h.</p>
-    </section>
 
+    <div class="l-chap" data-ch="site"><svg viewBox="0 0 24 24" aria-hidden="true"></svg><span class="l-chap-t">Using this site</span></div>
     <section id="l-read" aria-labelledby="l5">
       <h2 id="l5" data-i18n="learn.h5">Reading the live map</h2>
       <p>The moving lines are the wind at the chosen height. Near the surface, winds blow almost along the isobars, anticlockwise around lows in the Northern Hemisphere
@@ -831,7 +850,6 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
       <p>The white lines are <strong>isobars</strong> (lines of equal pressure at sea level) near the surface, and lines of equal <strong>height</strong> of the pressure level higher up:
         low heights are troughs, high heights are ridges. <strong>H</strong> and <strong>L</strong> mark highs and lows. Click anywhere on the map to read the values there.</p>
     </section>
-
     <section id="l-limits" aria-labelledby="l13">
       <h2 id="l13" data-i18n="learn.h13">What the models on this site can and cannot do</h2>
       <ul>
@@ -842,6 +860,7 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
         <li><strong>This is not a warning service.</strong> For decisions about safety, always follow your national meteorological service and local authorities.</li>
       </ul>
     </section>
+
 
   </article>
 </section>
@@ -973,9 +992,6 @@ if(!window.d3)document.write('<script src="'+C+'d3@7.9.0/dist/d3.min.js"><\/scri
 if(!window.topojson)document.write('<script src="'+C+'topojson-client@3.1.0/dist/topojson-client.min.js"><\/script>');})();</script>
 <script src="config.js?v=__BUILD__"></script>
 <script>window.CESIUM_BASE_URL = "https://cdn.jsdelivr.net/npm/cesium@1.145.0/Build/Cesium/";</script>
-<script>/* the high-resolution Cesium globe (several MB) only on computers; phones and tablets use the light three.js globe */
-if (!(window.matchMedia && matchMedia("(pointer: coarse)").matches) && innerWidth > 900)
-  document.write('<script src="https://cdn.jsdelivr.net/npm/cesium@1.145.0/Build/Cesium/Cesium.js" onerror="window.Cesium=undefined"><\/script>');</script>
 <script>(function(){var k=window.__tcHidden||{};for(var n in k){try{window[n]=k[n];}catch(e){}}})();</script>
 <script src="earth_cesium.js?v=__BUILD__"></script>
 <script src="earth.js?v=__BUILD__"></script>
@@ -984,9 +1000,8 @@ if (!(window.matchMedia && matchMedia("(pointer: coarse)").matches) && innerWidt
 <script src="i18n.js?v=__BUILD__"></script>
 <script src="wxmap.js?v=__BUILD__"></script>
 <script src="wx3d.js?v=__BUILD__"></script>
+<script src="mapguide.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
-<script src="guidekb.js?v=__BUILD__"></script>
-<script src="guide.js?v=__BUILD__"></script>
 <script src="storm3d.js?v=__BUILD__"></script>
 <script src="appshell.js?v=__BUILD__"></script>
 </body>

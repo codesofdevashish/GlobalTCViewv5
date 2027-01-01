@@ -137,16 +137,7 @@
     return (u, v) => { const r = at(clat - HALF + v * 2 * HALF, clon - HALF + u * 2 * HALF); if (!r) return [0.1, 0.2, 0.3];
       const [D, x, y] = r, o = (Math.min(D.height - 1, y | 0) * D.width + Math.min(D.width - 1, x | 0)) * 4; return [D.data[o] / 255, D.data[o + 1] / 255, D.data[o + 2] / 255]; };
   }
-  async function placesIn(clat, clon) {                   // towns in the box, most important first
-    if (!window.WxMap || !window.WxMap.places) return [];
-    const P = await window.WxMap.places(), out = [];
-    for (const p of P || []) { if (Math.abs(p[1] - clat) > HALF || Math.abs(((p[2] - clon + 540) % 360) - 180) > HALF) continue;
-      out.push({ name: window.WxMap.placeName ? window.WxMap.placeName(p) : p[0], lat: p[1], lon: clon + (((p[2] - clon + 540) % 360) - 180), pop: p[4] || 0 });
-      if (out.length >= (LITE ? 30 : 60)) break; }
-    return out;
-  }
-
-  // ---------------------------------------------------------------- terrain (AWS tiles first, then the site's own ETOPO1 tiles) and place names
+  // ---------------------------------------------------------------- terrain (AWS tiles first, then the site's own ETOPO1 tiles)
   async function terrain(clat, clon) {
     try { return await terrainAWS(clat, clon); } catch (e) { console.warn("3D view: AWS terrain unavailable, using the site's own tiles", e); }
     try {
@@ -192,7 +183,7 @@
     }
     u.msg.textContent = T("d3.loading", "Loading the 3D data…"); u.box._entry = entry;
     try {
-      const terr = terrain(clat, clon), sat = satellite(clat, clon).catch(() => null), towns = placesIn(clat, clon).catch(() => []);
+      const terr = terrain(clat, clon), sat = satellite(clat, clon).catch(() => null);
       const b = await build(meta, base, clat, clon, (k, n) => { u.msg.textContent = T("d3.loadingn", "Loading the 3D data… {k} of {n}", { k, n }); });
       cur = { times: b.times, ms: b.times.map((x) => Date.parse(x.time.replace("Z", ":00Z"))), at: 0 };
       cur.nowMs = cur.ms[Math.max(0, b.times.findIndex((x) => x.offset_h === 0))];
@@ -202,7 +193,7 @@
       u.t.min = cur.ms[0]; u.t.max = cur.ms[cur.ms.length - 1];
       setT(isFinite(ms) ? Math.min(Math.max(ms, cur.ms[0]), cur.ms[cur.ms.length - 1]) : cur.nowMs);
       const tr = await terr, sm = await sat;
-      if (tr) tr.sat = sm; viewer.setTerrain(tr); viewer.setPlaces(await towns);
+      if (tr) tr.sat = sm; viewer.setTerrain(tr); if (viewer.setPlaces) viewer.setPlaces([]);          // no town labels in the box: the title and the floor read-out name the nearest place
       const cred = [tr ? (tr.src === "aws" ? 'Terrain: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles</a>' : "Terrain: NOAA ETOPO1") : "",
         tr && sm ? 'Imagery: <a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless - https://s2maps.eu</a> by <a href="https://eox.at" target="_blank" rel="noopener">EOX IT Services GmbH</a> (contains modified Copernicus Sentinel data 2024)' : "",
         "Weather: NOAA GFS", "Places: Natural Earth"].filter(Boolean);
