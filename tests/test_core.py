@@ -309,3 +309,15 @@ def test_olr_record_first(tmp_path, monkeypatch):
     d, a = EQ.observed(start, Sess())
     assert d[-1] == pre_e and a.shape[1:] == (EQ.NYB, EQ.NXB) and len(d) >= EQ.HISTORY_DAYS - 3
     assert not any("psl.noaa.gov" in u for u in asked)
+
+
+def test_small_surface_file(tmp_path):
+    """The live map's quick-start file t<i>_sfa.bin holds exactly the SFA fields of t<i>_sfc.bin, byte for byte."""
+    rng = np.random.default_rng(1); f = {("PRMSL", "mean sea level"): 101000 + 800 * rng.standard_normal((W.NY, W.NX)),
+         ("UGRD", "10 m above ground"): 8 * rng.standard_normal((W.NY, W.NX)), ("VGRD", "10 m above ground"): 8 * rng.standard_normal((W.NY, W.NX)),
+         ("TMP", "surface"): 290 + 5 * rng.standard_normal((W.NY, W.NX))}
+    W.write_time(f, 0, str(tmp_path))
+    full = open(tmp_path / "t0_sfc.bin", "rb").read(); small = open(tmp_path / "t0_sfa.bin", "rb").read(); n = W.NY * W.NX
+    assert len(full) == len(W.SFC) * n and len(small) == len(W.SFA) * n
+    for j, k in enumerate(W.SFA):
+        i = W.SFC.index(k); assert small[j * n:(j + 1) * n] == full[i * n:(i + 1) * n]
