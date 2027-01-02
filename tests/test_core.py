@@ -321,3 +321,47 @@ def test_small_surface_file(tmp_path):
     assert len(full) == len(W.SFC) * n and len(small) == len(W.SFA) * n
     for j, k in enumerate(W.SFA):
         i = W.SFC.index(k); assert small[j * n:(j + 1) * n] == full[i * n:(i + 1) * n]
+
+
+def test_small_island_counted_with_surge():
+    """People on an island outside every country outline still count, and the island gets a surge index."""
+    import topo
+    pop = np.zeros((I.NY, I.NX), np.float32); cid = np.full((I.NY, I.NX), -1, np.int16)
+    r, c = int((90 - 15.05) / I.D), int((88.05 + 180) / I.D)           # a lone populated cell in the sea at 15N 88E
+    pop[r, c] = 20000
+    exp = dict(pop=pop, cid=cid, meta=[dict(iso3="AAA", name="A", vuln=0.6, gdppc=1000.0)])
+    t = pd.date_range("2026-05-01", periods=9, freq="6h")
+    tr = pd.DataFrame(dict(time=t, lat=np.linspace(13, 17, 9), lon=np.full(9, 88.0), vmax_ms=np.full(9, 50.0),
+                           pmin=np.full(9, 950.0), penv=np.full(9, 1008.0), rmw_km=np.full(9, 30.0)))
+    sea = lambda lat_top, lon_left, ny, nx: np.full((ny, nx), -20.0)   # shallow sea everywhere: the sample misses the island
+    imp = I.compute(tr, exp, topo_fn=sea)
+    assert imp["summary"]["pop64"] == 20000
+    assert imp["countries"][0]["name"].startswith("Small islands")
+    assert imp["summary"]["pop_surge_any"] == 20000 and imp["summary"]["surge_max"] > 5
+    g = imp["grid"]; risk = np.frombuffer(__import__("base64").b64decode(imp["layers"]["risk"]), np.uint8).reshape(g["ny"], g["nx"])
+    assert risk.max() > 0
+
+
+def test_terrarium_tiles_sampling():
+    import topo
+    enc = lambda h: np.stack([np.floor((h + 32768) / 256), np.floor((h + 32768) % 256), ((h + 32768) % 1) * 256], -1)
+    assert np.allclose(topo.terrarium_decode(enc(np.array([-4000.5, 0.0, 1234.25]))), [-4000.5, 0.0, 1234.25])
+    out = topo._tiles(np.array([10.05, 20.0]), np.array([80.05, 90.0]), 2, 2, None, fetch=lambda z, x, y: enc(np.full((256, 256), 100.0 * x - y)))
+    assert out[0, 0] == 100 * 46 - 30 and out[1, 1] == 100 * 48 - 28
+
+
+def test_season_listing_from_cache(tmp_path):
+    """A whole season is listed from kept TCVitals cycles without any download."""
+    import storms as S
+    class NoNet:
+        headers = {}
+        def get(self, *a, **k): raise AssertionError("no download expected")
+    cyc = pd.date_range("2026-05-01", "2026-06-30 18:00", freq="6h")
+    for k, c in enumerate(cyc):
+        txt = ""
+        if pd.Timestamp("2026-05-20") <= c <= pd.Timestamp("2026-05-27"):
+            j = int((c - pd.Timestamp("2026-05-20")) / pd.Timedelta("6h"))
+            txt = (f"JTWC 02B REMAL     {c:%Y%m%d} {c:%H}00 {110 + 4 * j:03d}N {935 - 2 * j:04d}E 330 035 0960 1008 0300 {20 + j:02d} 030 -999 -999 -999 -999 M\n")
+        open(tmp_path / f"{c:%Y%m%d%H}.txt", "w").write(txt)
+    act, ended, latest = S.find_storms(lookback_days=60, now=pd.Timestamp("2026-06-30 18:00"), sess=NoNet(), cache=str(tmp_path))
+    assert not act and [s["key"] for s in ended] == ["2026_02B"] and ended[0]["name"] == "Remal" and len(ended[0]["track"]) == 29
