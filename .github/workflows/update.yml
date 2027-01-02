@@ -4,6 +4,13 @@ on:
   schedule:
     - cron: "20 7,13,19 * * *"   # three times a day (07:20, 13:20, 19:20 UTC), between the live-map refreshes
   workflow_dispatch:           # "Run workflow" button for a manual update
+    inputs:
+      backfill_minutes:
+        description: "Minutes for adding past storms of this year and last (3D view, no video)"
+        default: "45"
+      backfill_max:
+        description: "Most past storms to add in this run"
+        default: "8"
 
 permissions:
   contents: read
@@ -17,6 +24,7 @@ concurrency:                     # never two runs of this workflow at once (each
 
 env:
   TC_EXPOSURE: .cache/tc-exposure        # population, countries and vulnerability for the impact layer
+  TC_TCVITALS: .cache/tcvitals            # past TCVitals cycles, read once, for completing the season archive
 
 jobs:
   build:
@@ -37,7 +45,8 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.local/share/cartopy
-          key: natural-earth-50m
+          key: natural-earth-50m-10m
+          restore-keys: natural-earth-50m
 
       # ---- impact layer data: restored from the cache, prepared only if missing, saved only when complete
       - name: Restore exposure data
@@ -45,7 +54,8 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: .cache/tc-exposure
-          key: tc-exposure-ghsl2025-v1
+          key: tc-exposure-ghsl2025-v2           # v2: country grid with small islands (rebuilt once from the v1 data)
+          restore-keys: tc-exposure-ghsl2025-
 
       - name: Prepare exposure data (big download on the first run only; World Bank table refreshed daily)
         continue-on-error: true            # if this fails the site still builds, just without the Impact view
@@ -56,7 +66,7 @@ jobs:
         uses: actions/cache/save@v5
         with:
           path: .cache/tc-exposure
-          key: tc-exposure-ghsl2025-v1
+          key: tc-exposure-ghsl2025-v2
 
       - name: Week number (for the IBTrACS cache)
         id: week
@@ -77,6 +87,13 @@ jobs:
           key: olr-days-${{ github.run_id }}
           restore-keys: olr-days-
 
+      - name: Keep past TCVitals cycles (season archive)
+        uses: actions/cache@v5
+        with:
+          path: .cache/tcvitals
+          key: tcvitals-${{ github.run_id }}
+          restore-keys: tcvitals-
+
       - name: Keep processed GFS steps between days (whole-life storm videos)
         uses: actions/cache@v5
         with:
@@ -88,7 +105,8 @@ jobs:
         run: |
           OWNER="${{ github.repository_owner }}"; REPO="${{ github.event.repository.name }}"
           if [ "$REPO" = "$OWNER.github.io" ]; then URL="https://$OWNER.github.io"; else URL="https://$OWNER.github.io/$REPO"; fi
-          python scripts/run_daily.py --site-url "$URL" --exposure "$TC_EXPOSURE" || {
+          python scripts/run_daily.py --site-url "$URL" --exposure "$TC_EXPOSURE" \
+            --backfill-minutes "${{ inputs.backfill_minutes || '45' }}" --backfill-max "${{ inputs.backfill_max || '8' }}" || {
             code=$?
             if [ -s public/data/storms.json ]; then
               echo "::warning::run_daily.py exited with code $code after the site was built; publishing anyway"
