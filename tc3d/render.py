@@ -929,7 +929,8 @@ def _draw_frame(st):
     fig.savefig(out, facecolor="black"); plt.close(fig)
     return out
 
-def render(ds, skip_hours=0, max_hours=None):
+def render(ds, skip_hours=0, max_hours=None, no_video=False):
+    """Diagnostics, frames and the MP4. no_video=True (archive backfill): diagnostics and one poster image only."""
     import time as _t
     t_start = _t.time()
     os.makedirs(CFG["frame_dir"], exist_ok=True)
@@ -964,6 +965,11 @@ def render(ds, skip_hours=0, max_hours=None):
     _CTX.update(ds=ds, D=D, track=track, seeds=Seeds(CFG["n_seeds"], np.random.default_rng(42)),
                 fc=ds.is_fcst.values if "is_fcst" in ds else None, nfr=nfr)
 
+    if no_video:                                   # one still (the last analysis) as the poster, no frames, no MP4
+        os.makedirs(os.path.dirname(CFG["out_poster"]) or ".", exist_ok=True)
+        Image.open(_draw_frame(states[-1])).convert("RGB").save(CFG["out_poster"], quality=82)
+        print(f"poster only: {CFG['out_poster']}  ({(_t.time() - t_start) / 60:.1f} min)")
+        return
     nw = CFG["n_workers"] or max(1, (os.cpu_count() or 2) - 1)
     nw = min(nw, len(todo))
     files = []
