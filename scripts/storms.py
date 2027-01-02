@@ -9,7 +9,7 @@ TCVitals line (whitespace separated):
   0 centre  1 id(e.g. 17E)  2 name  3 yyyymmdd  4 hhmm  5 lat(e.g. 150N)  6 lon(e.g. 1010W)
   7 heading  8 speed  9 pmin(hPa)  10 penv  11 r_outer(km)  12 vmax(m/s)  13 rmw(km) ...
 """
-import re
+import os, re
 import numpy as np
 import pandas as pd
 import requests
@@ -23,12 +23,22 @@ BASINS = {"L": "North Atlantic", "E": "East Pacific", "C": "Central Pacific", "W
 
 def _urls(cyc):
     d, h = f"{cyc:%Y%m%d}", f"{cyc:%H}"
-    for base in (NOMADS, AWS):
+    old = cyc < pd.Timestamp.now("UTC").tz_localize(None) - pd.Timedelta(days=9)     # NOMADS keeps ~10 days
+    for base in ((AWS,) if old else (NOMADS, AWS)):
         for run in ("gfs", "gdas"):
             yield f"{base}/{run}.{d}/{h}/atmos/{run}.t{h}z.syndata.tcvitals.tm00"
 
-def fetch_cycle(cyc, sess):
-    """The cycle's TCVitals text; "" when the file exists but is empty (no storms anywhere); None when it is missing."""
+def fetch_cycle(cyc, sess, cache=None):
+    """The cycle's TCVitals text; "" when the file exists but is empty (no storms anywhere); None when it is missing.
+    cache: folder keeping cycles older than two days (they never change), so a whole season is read only once."""
+    cf = os.path.join(cache, f"{cyc:%Y%m%d%H}.txt") if cache else None
+    if cf and os.path.exists(cf): return open(cf).read()
+    txt = _fetch_cycle(cyc, sess)
+    if cf and txt is not None and cyc < pd.Timestamp.now("UTC").tz_localize(None) - pd.Timedelta(days=2):
+        os.makedirs(cache, exist_ok=True); open(cf, "w").write(txt)
+    return txt
+
+def _fetch_cycle(cyc, sess):
     empty = False
     for u in _urls(cyc):
         try:
@@ -110,7 +120,7 @@ def _genesis(g, invests):
         if d <= 400 and (best is None or d < best[0]): best = (d, isid, ig[ig.time < first.time])
     return (best[1], best[2]) if best else (None, None)
 
-def find_storms(lookback_days=8, include_invests=False, now=None, sess=None, invest_min_kt=25):
+def find_storms(lookback_days=8, include_invests=False, now=None, sess=None, invest_min_kt=25, cache=None):
     """(active, ended, latest): ended = storms whose last advisory fell inside the look-back
     window but more than 12 h before the latest cycle (they have dissipated).
     Numbered storms inherit the track of the invest they grew from (so the depression stage is kept);
@@ -120,8 +130,12 @@ def find_storms(lookback_days=8, include_invests=False, now=None, sess=None, inv
     now = (now or pd.Timestamp.now("UTC").tz_localize(None)).floor("6h")
     cycles = pd.date_range(now - pd.Timedelta(days=lookback_days), now, freq="6h")
     rows, latest = [], None
-    for c in cycles:
-        txt = fetch_cycle(c, sess)
+    if len(cycles) > 60:                                               # a whole season: read the cycles in parallel
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(8) as ex: texts = list(ex.map(lambda c: fetch_cycle(c, sess, cache), cycles))
+    else:
+        texts = [fetch_cycle(c, sess, cache) for c in cycles]
+    for c, txt in zip(cycles, texts):
         if txt is None:
             continue
         latest = c

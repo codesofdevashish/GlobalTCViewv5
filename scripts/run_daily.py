@@ -59,7 +59,7 @@ def _keep_domain(key, latr, lonr, use360):
     return latr, lonr
 
 
-def render_storm(st, latest, work, public, max_days, hero=False):
+def render_storm(st, latest, work, public, max_days, hero=False, no_video=False):
     key = st["key"]; wdir = os.path.join(work, key)
     t_end = min(st["last_seen"], latest).floor("3h")
     t_start = max(st["first_seen"].floor("3h"), t_end - pd.Timedelta(days=max_days))      # the whole life, up to max_days
@@ -83,17 +83,17 @@ def render_storm(st, latest, work, public, max_days, hero=False):
         hemi=1 if tr.lat.mean() >= 0 else -1, track_df=tr.copy(),
         vmax=float(np.clip(math.ceil(peak_ms * 1.2 / 10) * 10, 30, 80)),
         data_file=os.path.join(wdir, "gfs.nc"), gfs_cache=os.path.join(wdir, "cache"), cube_src=os.path.join(wdir, "cube_src.nc"),
-        step_cache=os.path.join(GFS_KEEP, key),
+        step_cache=None if no_video else os.path.join(GFS_KEEP, key),
         frame_dir=os.path.join(wdir, "frames"),
         out_mp4=os.path.join(public, "videos", f"{key}.mp4"),
         out_poster=os.path.join(public, "videos", f"{key}.jpg"),
         out_diag=os.path.join(public, "data", "storms", f"{key}.json"))
     os.makedirs(wdir, exist_ok=True)
     try:
-        R.download_gfs()
+        R.download_gfs(step_h=6 if no_video else 3)              # archive backfill: 6-hourly analyses are enough for the 3D view
         ds = R.load(R.CFG["data_file"])
         R.LAST_DIAG = None
-        R.render(ds)
+        R.render(ds, no_video=no_video)
         tt = pd.to_datetime(ds.time.values)
         diag_keep = R.LAST_DIAG
         cube = None                                # storm-following 3D fields for the interactive view
@@ -161,6 +161,10 @@ def main():
                     help="folder prepared by scripts/fetch_exposure.py")
     ap.add_argument("--max-backfill", type=int, default=20, help="most archived storms given an impact layer per day")
     ap.add_argument("--max-new-archive", type=int, default=6, help="most ended storms rendered fresh per day")
+    ap.add_argument("--backfill-years", default="auto", help="seasons to complete in the archive (e.g. 2026 or 2025,2026); "
+                    "auto = this year and last year; none = off")
+    ap.add_argument("--backfill-minutes", type=float, default=45, help="time per run for adding past storms (3D view, no video)")
+    ap.add_argument("--backfill-max", type=int, default=8, help="most past storms added per run")
     a = ap.parse_args()
     EXP = I.load_exposure(a.exposure)                                     # population, countries, vulnerability
 
@@ -205,7 +209,7 @@ def main():
     def carry(s):
         """Copy an existing video + poster (and diagnostics, if any) from the live site into public/."""
         ok = True
-        for fld in ("diag", "impact", "verify", "cube"):                 # small per-storm data files
+        for fld in ("diag", "impact", "verify", "cube", "forecast", "context"):   # small per-storm data files (the last forecast too)
             if not s.get(fld): continue
             try:
                 r = sess.get(a.site_url.rstrip("/") + "/" + s[fld], timeout=60)
@@ -216,6 +220,14 @@ def main():
                     s.pop(fld, None)
             except Exception:
                 s.pop(fld, None)
+        if not s.get("video"):                                         # archive entries with the 3D view only (no video)
+            try:
+                r = sess.get(a.site_url.rstrip("/") + f"/videos/{s['key']}.jpg", timeout=60)
+                if r.ok: open(os.path.join(a.public, "videos", f"{s['key']}.jpg"), "wb").write(r.content)
+                else: s.pop("poster", None)
+            except Exception:
+                s.pop("poster", None)
+            return bool(s.get("cube"))
         for ext in ("mp4", "jpg"):
             dst = os.path.join(a.public, "videos", f"{s['key']}.{ext}")
             try:
@@ -258,6 +270,17 @@ def main():
     except Exception:
         traceback.print_exc()
     VERIFY = []
+    def add_context(e):
+        """Past storms that passed near this one (IBTrACS): around its latest position while active, around
+        the place it was strongest once it has ended. Cheap, so archived storms get it too."""
+        if IB is None or not e.get("track"): return
+        try:
+            tr = pd.DataFrame(e["track"], columns=["time", "lat", "lon", "kt"])
+            row = tr.iloc[-1] if e.get("status") == "active" else tr.loc[tr.kt.astype(float).idxmax()]
+            cx = C.context_for(dict(lat=float(row.lat), lon=float(row.lon), last_seen=str(row.time).replace("Z", ""), peak_kt=e.get("peak_kt")), IB, IBS)
+            if cx: e["context"] = write_json("context", e["key"], cx); print(f"  history for {e['key']}: {cx['n']} past storms passed nearby")
+        except Exception:
+            traceback.print_exc()
     def write_json(sub, key, obj):
         path = f"data/{sub}/{key}.json"; os.makedirs(os.path.join(a.public, "data", sub), exist_ok=True)
         json.dump(obj, open(os.path.join(a.public, path), "w"), separators=(",", ":"), default=lambda o: o.item() if hasattr(o, "item") else str(o))
@@ -278,13 +301,14 @@ def main():
                     **({"diag": f"data/storms/{st['key']}.json"} if os.path.exists(os.path.join(a.public, "data", "storms", f"{st['key']}.json")) else {}),
                     **info)
 
-    def make(st, status, hero=False):
+    def make(st, status, hero=False, no_video=False):
         """Render (or, if that fails, copy yesterday's video) and describe one storm."""
         ended_ = status == "archived"
         print(f"\n=== {st['key']}  {st['label']} {st['name']}  {st['vmax_kt']} kt  ({status}) ===")
         t0 = time.time(); info = {}
         try:
-            info = render_storm(st, latest, a.work, a.public, a.max_days, hero=hero); ok = True
+            info = render_storm(st, latest, a.work, a.public, a.max_days, hero=hero, no_video=no_video); ok = True
+            if no_video and not info.get("cube"): print("  no 3D view could be made"); return None
         except Exception:
             traceback.print_exc(); ok = st["key"] in prev and carry(prev[st["key"]])
         if not ok:
@@ -309,7 +333,7 @@ def main():
                     os.makedirs(os.path.join(a.public, "data", "impact"), exist_ok=True)
                     json.dump(imp, open(os.path.join(a.public, path), "w"), separators=(",", ":"))
                     sm = imp["summary"]
-                    imp_fields = dict(impact=path, impact_summary=dict(pop34=sm["pop34"], pop64=sm["pop64"],
+                    imp_fields = dict(impact=path, impact_v=I.VERSION, impact_summary=dict(pop34=sm["pop34"], pop64=sm["pop64"],
                                       top=imp["countries"][0]["name"] if imp["countries"] else None,
                                       rain_max24_mm=sm.get("rain_max24_mm"), pop_rain_xheavy=sm.get("pop_rain_xheavy"), pop_surge_high=sm.get("pop_surge_high")))
                     line = I.headline(imp)
@@ -318,9 +342,12 @@ def main():
             except Exception:
                 traceback.print_exc()
         elif st["key"] in prev and prev[st["key"]].get("impact"):         # keep yesterday's impact layer if today's failed
-            imp_fields = dict(impact=prev[st["key"]]["impact"], impact_summary=prev[st["key"]].get("impact_summary"))
+            imp_fields = dict(impact=prev[st["key"]]["impact"], impact_summary=prev[st["key"]].get("impact_summary"), impact_v=prev[st["key"]].get("impact_v", 0))
         print(f"  done in {(time.time() - t0) / 60:.1f} min")
         e = entry(st, info, desc, status); e.update(imp_fields)
+        if no_video:
+            e["video"] = None; e.pop("video_fps", None); e.pop("video_fph", None)
+            if not os.path.exists(os.path.join(a.public, "videos", f"{st['key']}.jpg")): e["poster"] = None
         if status == "active":
             try:
                 fc = F.for_storm(GUIDE, st["sid"])
@@ -350,11 +377,7 @@ def main():
                 if g: e["ri_guidance"] = g
             except Exception:
                 traceback.print_exc()
-            try:
-                cx = C.context_for(dict(lat=st["lat"], lon=st["lon"], last_seen=st["last_seen"], peak_kt=st["peak_kt"]), IB, IBS)
-                if cx: e["context"] = write_json("context", st["key"], cx); print(f"  history: {cx['n']} past storms passed nearby")
-            except Exception:
-                traceback.print_exc()
+        if "context" not in e: add_context(e)
         return e
 
     out = []
@@ -388,30 +411,77 @@ def main():
     # impact layer for archived storms that do not have one yet (e.g. archived before the impact feature)
     filled = [0]
     def backfill(e):
-        if EXP is None or e.get("impact") or not e.get("track") or filled[0] >= a.max_backfill: return
+        if EXP is None or not e.get("track") or filled[0] >= a.max_backfill: return
+        if e.get("impact") and e.get("impact_v", 0) >= I.VERSION: return         # up to date (small islands, storm surge)
         try:
             tr = pd.DataFrame(e["track"], columns=["time", "lat", "lon", "kt"])
             tr["time"] = pd.to_datetime(tr.time.str.replace("Z", "", regex=False)); tr["vmax_ms"] = tr.kt / 1.943844
-            imp = I.compute(tr, EXP, south=float(tr.lat.mean()) < 0)
+            imp = I.compute(tr, EXP, south=float(tr.lat.mean()) < 0, topo_fn=TOPO.get)
             if not imp: return
             path = f"data/impact/{e['key']}.json"
+            try:                                                      # keep the rainfall layer of the earlier version
+                old = json.load(open(os.path.join(a.public, path))) if os.path.exists(os.path.join(a.public, path)) else {}
+                if old.get("rain") and not imp.get("rain"):
+                    imp["rain"], imp["rain_series"] = old["rain"], old.get("rain_series", {})
+                    imp["summary"].update({k: v for k, v in old.get("summary", {}).items() if k.startswith(("rain_", "pop_rain"))})
+            except Exception:
+                pass
             os.makedirs(os.path.join(a.public, "data", "impact"), exist_ok=True)
             json.dump(imp, open(os.path.join(a.public, path), "w"), separators=(",", ":"))
-            sm = imp["summary"]; e["impact"] = path
-            e["impact_summary"] = dict(pop34=sm["pop34"], pop64=sm["pop64"], top=imp["countries"][0]["name"] if imp["countries"] else None)
+            sm = imp["summary"]; e["impact"] = path; e["impact_v"] = I.VERSION
+            old = e.get("impact_summary") or {}
+            e["impact_summary"] = dict(pop34=sm["pop34"], pop64=sm["pop64"], top=imp["countries"][0]["name"] if imp["countries"] else None,
+                                       rain_max24_mm=old.get("rain_max24_mm"), pop_rain_xheavy=old.get("pop_rain_xheavy"), pop_surge_high=sm.get("pop_surge_high"))
             filled[0] += 1; print(f"  impact added to archived {e['key']}: {sm['pop34']:,} people in winds of 34 kt or more")
         except Exception:
             traceback.print_exc()
     for e in out:
-        if e.get("status") == "archived": backfill(e)
+        if e.get("status") == "archived":
+            backfill(e)
+            if not e.get("context"): add_context(e)
 
     # archive 2: older storms kept from the previous site
     is_invest = lambda s: s.get("invest") or (str(s.get("sid", "00"))[:2].isdigit() and int(str(s["sid"])[:2]) >= 90)
     arch = sorted([s for k, s in prev.items() if k not in done and not is_invest(s)], key=lambda s: s.get("last_seen", ""), reverse=True)
     n_arch = sum(s["status"] == "archived" for s in out)
-    for s in arch[:max(0, a.archive_max - n_arch)]:
+    yr_now = pd.Timestamp.now("UTC").year                                # every storm of this year and last year is kept;
+    recent = [s for s in arch if int(s.get("year") or 0) >= yr_now - 1]  # older seasons up to --archive-max storms
+    older = [s for s in arch if int(s.get("year") or 0) < yr_now - 1]
+    for s in recent + older[:max(0, a.archive_max - n_arch - len(recent))]:
         if carry(s):
-            s["status"] = "archived"; backfill(s); out.append(s)
+            s["status"] = "archived"; backfill(s)
+            if not s.get("context"): add_context(s)
+            out.append(s)
+
+    # archive 3: complete the season(s) — storms that were never on the site, with the 3D view and no video
+    years = [] if a.backfill_years == "none" else ([yr_now - 1, yr_now] if a.backfill_years == "auto" else [int(y) for y in a.backfill_years.split(",") if y.strip()])
+    if years and a.backfill_minutes > 0 and a.backfill_max > 0 and latest is not None:
+        t_bf = time.time(); season = []
+        cache = os.path.expanduser(os.environ.get("TC_TCVITALS", os.path.join(ROOT, ".cache", "tcvitals")))
+        for y in years:
+            t0_, t1_ = pd.Timestamp(f"{y}-01-01"), min(pd.Timestamp(f"{y + 1}-01-01"), latest)
+            if t1_ <= t0_: continue
+            try:
+                _, ended_y, _ = S.find_storms(lookback_days=(t1_ - t0_).days + 1, now=t1_, sess=sess, cache=cache)
+                season += [st for st in ended_y if st["year"] == y and not st.get("invest")]
+            except Exception:
+                traceback.print_exc()
+        have = {s["key"] for s in out}
+        fpath = os.path.join(cache, "backfill_failed.json")             # storms that could not be made twice are skipped
+        try: failed = json.load(open(fpath))
+        except Exception: failed = {}
+        todo = sorted([st for st in season if st["key"] not in have and failed.get(st["key"], 0) < 2], key=lambda st: (-st["peak_kt"], st["key"]))
+        print(f"\narchive backfill: {len(season)} storms in {years}, {len(todo)} not on the site yet "
+              f"(listing took {(time.time() - t_bf) / 60:.1f} min)")
+        n_bf = 0
+        for st in todo:
+            if n_bf >= a.backfill_max or (time.time() - t_bf) / 60 > a.backfill_minutes: break
+            e = make(st, "archived", no_video=True); n_bf += 1
+            if e: out.append(e)
+            else: failed[st["key"]] = failed.get(st["key"], 0) + 1
+        try: os.makedirs(cache, exist_ok=True); json.dump(failed, open(fpath, "w"))
+        except Exception: pass
+        if todo: print(f"archive backfill: {n_bf} added this run, {len(todo) - n_bf} still to do")
 
     if False:                                              # opening film retired (the Earth is the opening now)
         try:

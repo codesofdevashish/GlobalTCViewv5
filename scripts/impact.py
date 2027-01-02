@@ -18,6 +18,7 @@ import base64, json, math, os
 import numpy as np
 import pandas as pd
 
+VERSION = 2            # 2: small islands counted (people in cells outside every country outline), storm surge from AWS elevation tiles
 D = 0.1; NY, NX = 1800, 3600
 KT = 1.943844
 V_THRESH, V_HALF = 25.7, 74.7
@@ -114,7 +115,9 @@ def compute(track, exp, south=False, pad=6.0, rain=None, topo_fn=None):
     pop = np.asarray(exp["pop"][r0:r1][:, cols], np.float64)
     cid = np.asarray(exp["cid"][r0:r1][:, cols])
     meta = exp["meta"]
-    vul_c = np.array([m.get("vuln", 0.5) for m in meta] + [0.0])               # -1 (sea) -> last = 0
+    vv = [m.get("vuln", 0.5) for m in meta]
+    vul_c = np.array(vv + [float(np.median(vv)) if vv else 0.5])               # -1: no country outline. Sea cells have no people
+                                                                               # (E = 0); people on islands too small for the outlines get the median
     gdp_c = np.array([(m.get("gdppc") or 0.0) for m in meta] + [0.0])
     vul = vul_c[cid]; gdp = pop * gdp_c[cid]
     lat = 90 - (rows + 0.5) * D; lon = -180 + (np.arange(c0, c1) + 0.5) * D     # unwrapped longitudes
@@ -179,7 +182,9 @@ def compute(track, exp, south=False, pad=6.0, rain=None, topo_fn=None):
         try:
             elev = topo_fn(float(90 - r0 * D), float(-180 + c0 * D), ny, nx)
             if elev is not None and np.isfinite(elev).mean() > 0.5:
-                surge = surge_index(wmax, np.nan_to_num(elev, nan=10.0))
+                elev = np.nan_to_num(elev, nan=10.0)
+                elev = np.where((pop > 0) & (elev <= 0), 1.0, elev)          # people live there: an island or low coast the
+                surge = surge_index(wmax, elev)                              # elevation sample missed (atolls, reefs), ~1 m
         except Exception as e:
             print("  surge index skipped:", type(e).__name__, e)
     summ = {f"pop{k}": int(pop[wmax >= v].sum()) for k, v in THRESH_MS.items()}
@@ -192,10 +197,14 @@ def compute(track, exp, south=False, pad=6.0, rain=None, topo_fn=None):
     edges = [0.05] + [hi for hi, _ in RISK_CLASSES]                          # cells per risk class (ignoring ~zero risk)
     summ["risk_cells"] = {name: int(((risk >= edges[i]) & (risk < edges[i + 1])).sum()) for i, (_, name) in enumerate(RISK_CLASSES)}
     by = []
+    isl = (cid < 0) & (pop > 0) & (wmax >= THRESH_MS["34"])                   # islands not matched to any country outline
+    if isl.any() and pop[isl].sum() >= 100:
+        by.append(dict(name="Small islands (country not matched)", iso3="", pop34=int(pop[isl].sum()),
+                       pop64=int(pop[isl & (wmax >= THRESH_MS["64"])].sum()), vuln=round(float(vul_c[-1]), 2), vuln_filled=True))
     for j in np.unique(cid[(wmax >= THRESH_MS["34"]) & (cid >= 0)]):
         m = (cid == j)
         p34 = int(pop[m & (wmax >= THRESH_MS["34"])].sum())
-        if p34 < 1000: continue
+        if p34 < 100: continue                                              # small island states count too
         by.append(dict(name=meta[j]["name"], iso3=meta[j]["iso3"], pop34=p34, pop64=int(pop[m & (wmax >= THRESH_MS["64"])].sum()),
                        vuln=round(float(meta[j]["vuln"]), 2), vuln_filled=bool(meta[j].get("vuln_filled"))))
     by.sort(key=lambda x: -x["pop34"])
@@ -204,7 +213,7 @@ def compute(track, exp, south=False, pad=6.0, rain=None, topo_fn=None):
         wind_kt=b64(np.clip(np.round(wmax * KT), 0, 254)),
         arrival_h=b64(arrival),
         pop_log=b64(np.clip(np.round(40 * np.log10(1 + pop)), 0, 254)),     # people = 10**(v/40) - 1
-        vuln=b64(np.where(cid >= 0, np.clip(np.round(vul * 100), 0, 100), 255)),
+        vuln=b64(np.where((cid >= 0) | (pop > 0), np.clip(np.round(vul * 100), 0, 100), 255)),
         risk=b64(np.clip(np.round(risk * 4), 0, 254)),                          # index = v / 4
         **({"surge": b64(np.clip(np.round(surge * 2.5), 0, 254))} if surge is not None else {}))   # index = v / 2.5
     return dict(grid=dict(lat_top=float(90 - r0 * D), lon_left=float(-180 + c0 * D), d=D, ny=ny, nx=nx),

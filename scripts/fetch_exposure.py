@@ -59,10 +59,19 @@ def population(cache, sess):
     return out.reshape(NY, NX).astype(np.float32)
 
 
-def countries_raster():
+CID_VERSION = 2            # 2: Natural Earth 10m and small islands matched to their country
+
+
+def countries_raster(pop=None):
+    """Country index per 0.1 degree cell. A cell belongs to the country whose outline holds its centre; populated cells
+    whose centre falls just outside every outline (small islands, atolls, narrow coasts) take the nearest country
+    within 0.5 degrees, so island people are counted with their country's vulnerability."""
     import cartopy.io.shapereader as shp
     from shapely import contains_xy
-    recs = list(shp.Reader(shp.natural_earth("50m", "cultural", "admin_0_countries")).records())
+    try: recs = list(shp.Reader(shp.natural_earth("10m", "cultural", "admin_0_countries")).records())
+    except Exception as e:
+        print("  Natural Earth 10m unavailable, using 50m:", e)
+        recs = list(shp.Reader(shp.natural_earth("50m", "cultural", "admin_0_countries")).records())
     lat = 90 - (np.arange(NY) + 0.5) * D; lon = -180 + (np.arange(NX) + 0.5) * D
     cid = np.full((NY, NX), -1, np.int16); meta = []
     for i, r in enumerate(recs):
@@ -72,10 +81,22 @@ def countries_raster():
         if g is None: continue
         x0, y0, x1, y1 = g.bounds
         js = np.where((lat >= y0) & (lat <= y1))[0]; is_ = np.where((lon >= x0) & (lon <= x1))[0]
-        if not len(js) or not len(is_): continue
-        LON, LAT = np.meshgrid(lon[is_], lat[js])
-        m = contains_xy(g, LON, LAT)
-        sub = cid[np.ix_(js, is_)]; sub[m] = i; cid[np.ix_(js, is_)] = sub
+        if len(js) and len(is_):
+            LON, LAT = np.meshgrid(lon[is_], lat[js])
+            m = contains_xy(g, LON, LAT)
+            sub = cid[np.ix_(js, is_)]; sub[m] = i; cid[np.ix_(js, is_)] = sub
+        for gg in getattr(g, "geoms", [g]):                       # islands smaller than a cell: the cell each sits in
+            c = gg.representative_point(); y = min(NY - 1, int((90 - c.y) / D)); x = int((c.x + 180) / D) % NX
+            if cid[y, x] < 0: cid[y, x] = i
+    if pop is not None:
+        from scipy import ndimage
+        miss = (cid < 0) & (np.asarray(pop) > 0)
+        if miss.any():
+            d, (iy, ix) = ndimage.distance_transform_edt(cid < 0, return_indices=True)
+            fill = miss & (d <= 5)
+            cid[fill] = cid[iy[fill], ix[fill]]
+            print(f"  {int(fill.sum()):,} populated coastal/island cells matched to the nearest country; {int((miss & ~fill).sum()):,} left unmatched")
+            del d, iy, ix
     return cid, meta
 
 
@@ -122,15 +143,21 @@ def main():
     ap.add_argument("--out", default=os.path.expanduser("~/.cache/tc-exposure"))
     a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
     f_pop, f_cid, f_base, f_cty = (os.path.join(a.out, f) for f in ("pop_0p1.npy", "country_0p1.npy", "countries_base.json", "countries.json"))
+    f_ver = os.path.join(a.out, "country_version.txt")
+    ver_ok = lambda: os.path.exists(f_ver) and open(f_ver).read().strip() == str(CID_VERSION)
     sess = requests.Session(); sess.headers["User-Agent"] = "tc3d-site/1.0"
 
     # 1. the expensive, stable part: population and country grids (saved at once, never repeated)
     if not (os.path.exists(f_pop) and os.path.exists(f_cid) and os.path.exists(f_base)):
-        pop = population(a.out, sess); np.save(f_pop, pop); del pop
-        cid, meta = countries_raster(); np.save(f_cid, cid); json.dump(meta, open(f_base, "w"))
+        pop = population(a.out, sess); np.save(f_pop, pop)
+        cid, meta = countries_raster(pop); np.save(f_cid, cid); json.dump(meta, open(f_base, "w")); del pop
+        open(f_ver, "w").write(str(CID_VERSION))
         for f in os.listdir(a.out):                                # keep the cache small: drop the big source files
             if f.endswith((".zip", ".tif")): os.remove(os.path.join(a.out, f))
         print("population and country grids saved")
+    elif not ver_ok():                                              # older country grid: rebuild it once (islands)
+        cid, meta = countries_raster(np.load(f_pop)); np.save(f_cid, cid); json.dump(meta, open(f_base, "w"))
+        open(f_ver, "w").write(str(CID_VERSION)); print(f"country grid rebuilt (version {CID_VERSION})")
     else:
         print("population and country grids already prepared")
 
@@ -139,7 +166,16 @@ def main():
     wb = world_bank(sess)
     if wb is None:
         if os.path.exists(f_cty):
-            print("World Bank service unavailable: keeping the previous country table"); return
+            old = json.load(open(f_cty))
+            if [m["iso3"] for m in old] == [m["iso3"] for m in meta]:
+                print("World Bank service unavailable: keeping the previous country table"); return
+            by = {m["iso3"]: m for m in old}                          # grid rebuilt: carry the old values over by country code
+            fill = float(np.median([m["vuln"] for m in old])) if old else 0.5
+            for m in meta:
+                o = by.get(m["iso3"], {})
+                m.update(gdppc=o.get("gdppc"), u5mr=o.get("u5mr"), elec=o.get("elec"), vuln=o.get("vuln", fill),
+                         vuln_filled=o.get("vuln_filled", "vuln" not in o), source=o.get("source", "fallback"))
+            json.dump(meta, open(f_cty, "w")); print("World Bank service unavailable: previous values carried to the new country grid"); return
         print("World Bank service unavailable: using a neutral vulnerability (0.5) until the next run")
         wb, source = {}, "fallback"
     else:
