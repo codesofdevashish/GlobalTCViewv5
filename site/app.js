@@ -109,7 +109,7 @@
   function flowView() {
     const on = use3D(), fm = $("#flow-mode");
     s3dHost.hidden = !on; video.hidden = on;
-    if (fm) { fm.hidden = !(SEL && SEL.cube && window.Storm3D); fm.textContent = on ? "Show the rendered video" : "Show the interactive 3D view"; }
+    if (fm) { fm.hidden = !(SEL && SEL.cube && SEL.video && window.Storm3D); fm.textContent = on ? "Show the rendered video" : "Show the interactive 3D view"; }
     if (on && STAGE === "flow") S3D.load(SEL.cube).then(() => { if (STAGE === "flow" && use3D()) { S3D.setTime(T); S3D.setVideo(SEL.video, SEL.name); } });
     if (S3D) S3D.setActive(on && STAGE === "flow");
     if (on) video.pause();
@@ -203,7 +203,7 @@
     const P = s._pts;
     if (M.s !== s) {
       M.rot = [-d3.mean(P, (p) => p.lon), -d3.mean(P, (p) => p.lat)]; M.k = 1; M.s = s;
-      const pts = P.map((p) => [p.lon, p.lat]).concat(FC && FC.mean && $("#mt-fc").checked && s.status === "active" ? FC.mean.map((p) => [p[2], p[1]]) : []);
+      const pts = P.map((p) => [p.lon, p.lat]).concat(FC && FC.mean && $("#mt-fc").checked ? FC.mean.map((p) => [p[2], p[1]]) : []);
       M.proj.rotate(M.rot).fitExtent([[40, 40], [w - 40, h - 40]], { type: "MultiPoint", coordinates: pts });
       M.base = Math.min(M.proj.scale(), 5200);
     }
@@ -217,7 +217,7 @@
     M.track.selectAll("*").remove();
     for (let i = 1; i < P.length; i++) M.track.append("path").attr("class", "m-track").attr("stroke", col(P[i].kt)).attr("d", pa({ type: "LineString", coordinates: [[P[i - 1].lon, P[i - 1].lat], [P[i].lon, P[i].lat]] }));
     M.others.selectAll(".m-fc, .m-past").remove();
-    if (FC && $("#mt-fc").checked && SEL.status === "active") {
+    if (FC && $("#mt-fc").checked) {                          // ended storms: the last forecast issued while active
       for (const tr of Object.values(FC.members || {})) M.others.append("path").attr("class", "m-fc").attr("d", pa({ type: "LineString", coordinates: tr.map((p) => [p[2], p[1]]) }))
         .attr("fill", "none").attr("stroke", "var(--ink-2)").attr("stroke-opacity", 0.35).attr("stroke-width", 1);
       for (const [tr, dash, w] of [[FC.gfs, "2 4", 2], [FC.mean, "7 5", 3.5]]) if (tr) M.others.append("path").attr("class", "m-fc").attr("d", pa({ type: "LineString", coordinates: tr.map((p) => [p[2], p[1]]) }))
@@ -343,7 +343,7 @@
     const mt = $("#metrics"); mt.textContent = "";
     const tr = (k, en) => (window.I18N && window.I18N.t ? window.I18N.t(k, {}, en) : en);       // the tiles in two groups: the storm now, then its surroundings
     METRICS.forEach((M_, i) => {
-      if (i === 0) mt.append(el("p", { class: "m-sub", text: tr("an.now", "The storm now") }));
+      if (i === 0) mt.append(el("p", { class: "m-sub", text: s.status === "active" ? tr("an.now", "The storm now") : tr("an.last", "At its last advisory") }));
       else if (M_.env && !METRICS[i - 1].env) mt.append(el("p", { class: "m-sub", text: tr("an.env", "Its surroundings (from GFS)") }));
       mt.append(el("div", { class: "metric", "data-m": M_.id }, [el("span", { text: M_.name }), el("b", { text: "—" })])); });
     const story = s.story || [], sum = $("#itab-summary"); sum.textContent = "";
@@ -353,8 +353,8 @@
     share.addEventListener("click", () => { const url = `${location.origin}${location.pathname}#storm=${s.key}`;
       (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => { share.textContent = "Link copied"; setTimeout(() => (share.textContent = "Copy link to this storm"), 2000); }, () => prompt("Copy this link:", url)); });
     files.append(el("div", { class: "actions" }, [
-      el("a", { class: "tb wide", href: s.video, download: `${s.key}.mp4`, text: "Download the 3D video (MP4)" }),
-      el("a", { class: "tb wide", href: s.poster, target: "_blank", rel: "noopener", text: "Open the last frame as an image" }),
+      s.video ? el("a", { class: "tb wide", href: s.video, download: `${s.key}.mp4`, text: "Download the 3D video (MP4)" }) : null,
+      s.video ? el("a", { class: "tb wide", href: s.poster, target: "_blank", rel: "noopener", text: "Open the last frame as an image" }) : null,
       s.download_track ? el("a", { class: "tb wide", href: s.download_track, download: "", text: "Download the official track (CSV)" }) : null,
       s.download_hourly ? el("a", { class: "tb wide", href: s.download_hourly, download: "", text: "Download the hourly GFS diagnostics (CSV)" }) : null,
       el("a", { class: "tb wide", id: "wv-link", href: "#", target: "_blank", rel: "noopener", text: "Satellite view at this hour (NASA Worldview)" }), share,
@@ -687,21 +687,31 @@
     P: [["Fiji Meteorological Service, RSMC Nadi (official)", "https://www.met.gov.fj/"], ["JTWC", "https://www.metoc.navy.mil/jtwc/jtwc.html"]] };
   const getJSON = (u) => fetch(`${u}?v=${encodeURIComponent((DATA && DATA.generated) || "")}`).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
   function loadExtras(s) {
-    FC = null; CX = null; fillForecast(); fillHistory();
-    if (s.forecast) getJSON(s.forecast).then((d) => { if (SEL !== s) return; FC = d; fillForecast(); M.s = null; if (STAGE === "map") drawMap(); if (EARTH && EARTH.setForecast) EARTH.setForecast(fcForGlobe()); }).catch(() => {});
+    FC = null; CX = null; fillForecast(); fillHistory(); mapToggles();
+    if (s.forecast) getJSON(s.forecast).then((d) => { if (SEL !== s) return; FC = d; fillForecast(); mapToggles(); M.s = null; if (STAGE === "map") drawMap(); if (EARTH && EARTH.setForecast) EARTH.setForecast(fcForGlobe()); }).catch(() => {});
     else if (EARTH && EARTH.setForecast) EARTH.setForecast(null);
-    if (s.context) getJSON(s.context).then((d) => { if (SEL !== s) return; CX = d; fillHistory(); if (STAGE === "map") drawMap(); }).catch(() => {});
+    if (s.context) getJSON(s.context).then((d) => { if (SEL !== s) return; CX = d; fillHistory(); mapToggles(); if (STAGE === "map") drawMap(); }).catch(() => {});
   }
   const fcForGlobe = () => FC && $("#mt-fc").checked ? { members: Object.values(FC.members || {}), mean: FC.mean, gfs: FC.gfs, color: col } : null;
   function agencyLinks(s) {
     return el("p", { class: "small" }, ["Official forecasts: ", ...(AGENCY[s.basin] || [["JTWC", "https://www.metoc.navy.mil/jtwc/jtwc.html"]])
       .flatMap(([n, u], i) => [i ? " · " : "", el("a", { href: u, target: "_blank", rel: "noopener", text: n })])]);
   }
+  function mapToggles() {                                    // say on the map what this storm has: a forecast, past storms nearby
+    const s = SEL; if (!s) return;
+    const fc = $("#mt-fc"), px = $("#mt-past"), fl = $("#mt-fc-l"), pl = $("#mt-past-l");
+    fc.disabled = !s.forecast; px.disabled = !s.context;
+    fl.textContent = !s.forecast ? "Forecast (none saved)" : s.status === "active" ? "Forecast (GEFS)" : "Last forecast (GEFS)";
+    const n = CX ? (CX.analogs || []).length : null;
+    pl.textContent = !s.context ? "Past storms nearby (none)" : n == null ? "Past storms nearby" : `Past storms nearby (${n})`;
+  }
   function fillForecast() {
     const box = $("#itab-forecast"); box.textContent = ""; if (!SEL) return;
-    if (SEL.status !== "active") { box.append(el("p", { class: "muted", text: "This storm has ended, so there is no forecast." })); return; }
+    const ended = SEL.status !== "active";
+    if (ended && !SEL.forecast) { box.append(el("p", { class: "muted", text: "This storm has ended. No model forecast was saved for it (it was added to the archive after it ended)." })); return; }
     if (!FC) { box.append(el("p", { class: "muted", text: SEL.forecast ? "Loading the forecast…" : "No ensemble forecast was found for this storm in today's model run." }), agencyLinks(SEL)); return; }
     const t0 = toMs(FC.cycle), sp = new Map((FC.spread || []).map((x) => [x[0], x]));
+    if (ended) box.append(el("p", { class: "fc-last" }, [el("strong", { text: "This storm has ended. " }), "Below is the last forecast made while it was active, drawn as dashed lines on the map, so you can compare it with what happened."]));
     box.append(el("p", {}, [`GEFS ensemble from the ${fmt(t0)} run: mean of ${FC.n_members} members, with the GFS for comparison. `,
       el("strong", { text: "Model guidance, not an official forecast." })]));
     const tb = el("table", { class: "fc-table" }); tb.append(el("tr", {}, ["Time", "Position (mean)", "Wind", "Spread", "GFS"].map((h) => el("th", { text: h }))));
@@ -861,13 +871,14 @@
     if (!s) return;
     const keep = opts.keepTime && !isNaN(T) && T >= s._t0 && T <= s._t1;
     pause(); SEL = s;
-    video.poster = s.poster; video.src = s.video; video.load(); video.playbackRate = +$("#t-speed").value;
+    if (s.video) { video.poster = s.poster; video.src = s.video; video.load(); video.playbackRate = +$("#t-speed").value; }
+    else { video.removeAttribute("src"); video.removeAttribute("poster"); video.load(); if (s.cube) FLOWMODE = "3d"; }   // archive entry with the 3D view only
     globeStorms(); fillInspector(); loadEnv(s); loadImpact(s); loadExtras(s); drawTimeline(); drawSide();
     M.s = null; if (STAGE === "map") drawMap();
     flowView();
     const t = keep ? T : s._t1; setTime(t);
     if (EARTH) { const p = at(s, t); if (p) EARTH.focus(p.lat, p.lon, opts.instant ? 1 : 1300); }
-    const gi = $("#guide-img"); if (gi && !gi.getAttribute("src")) gi.src = s.poster;
+    const gi = $("#guide-img"); if (gi && !gi.getAttribute("src") && s.poster) gi.src = s.poster;
     if (STAGE === "compare") setupCompare(true);
   }
   const navList = () => (ACTIVE.length ? ACTIVE : ALL);
@@ -965,7 +976,7 @@
   function loadCompare() {
     CM.a = ALL.find((s) => s.key === $("#cmp-a").value) || null; CM.b = ALL.find((s) => s.key === $("#cmp-b").value) || null;
     for (const [v, s, cap_] of [[CM.va, CM.a, "#cmp-ia"], [CM.vb, CM.b, "#cmp-ib"]]) {
-      v.pause(); if (s && !v.src.endsWith(s.video)) { v.poster = s.poster; v.src = s.video; v.load(); }
+      v.pause(); if (s && s.video && !v.src.endsWith(s.video)) { v.poster = s.poster; v.src = s.video; v.load(); }
       const f = $(cap_); f.textContent = ""; if (s) f.append(el("strong", { text: `${s.name} (${s.year})` }), `${s.label}, ${s.basin_name}, peak ${s.peak_kt} kt${s.ri ? ", rapid intensification" : ""}`);
     }
     CM.ca = miniChart("#cmp-ca", CM.a); CM.cb = miniChart("#cmp-cb", CM.b); $("#cmp-play").textContent = "▶ Play both";
@@ -993,7 +1004,7 @@
     for (const k of Object.keys(TITLES)) $(`#d-${k}`).hidden = k !== name;
     set("#dlg-title", name === "season" ? `${DATA && DATA.generated ? new Date(toMs(DATA.generated)).getUTCFullYear() : ""} season at a glance` : TITLES[name]);
     if (name === "season") { drawSeason(); seasonExtras(); seasonVerify(); } if (name === "archive") drawArchive();
-    if (name === "guide" && SEL) $("#guide-img").src = SEL.poster;
+    if (name === "guide" && SEL && SEL.poster) $("#guide-img").src = SEL.poster;
     pause(); if (!dlg.open) dlg.showModal();
   }
   $$("[data-open]").forEach((b) => b.addEventListener("click", () => openDrawer(b.dataset.open)));
@@ -1021,12 +1032,12 @@
     list.sort(sort === "peak" ? (p, q_) => q_.peak_kt - p.peak_kt : sort === "ace" ? (p, q_) => q_._ace - p._ace : (p, q_) => toMs(q_.last_seen) - toMs(p.last_seen));
     if (!list.length) { box.append(el("p", { class: "muted", text: ARCH.length ? "No storms match these filters." : "Storms appear here after they end." })); return; }
     for (const s of list) {
-      const wrap = el("span", { class: "imgwrap" }, [el("img", { src: s.poster, alt: "", loading: "lazy" })]);
+      const wrap = el("span", { class: "imgwrap" }, [s.poster ? el("img", { src: s.poster, alt: "", loading: "lazy" }) : el("span", { class: "noposter", text: "3D view" })]);
       const c = el("button", { type: "button", class: "gcard", style: `--c:var(${CATV(s.peak_kt)})` }, [wrap,
         el("div", {}, [el("strong", { text: `${s.name} (${s.year})` }), el("span", { text: `${s.basin_name}, peak ${s.peak_kt} kt, ACE ${s._ace.toFixed(1)}${s.ri ? ", RI" : ""}` })])]);
       c.addEventListener("click", () => { dlg.close(); select(s); });
       if (!reduced && matchMedia("(hover: hover)").matches) {
-        c.addEventListener("mouseenter", () => { if (wrap.querySelector("video")) return; const v = el("video", { muted: true, loop: true, playsinline: true, src: s.video }); v.muted = true; wrap.append(v); v.play().catch(() => {}); });
+        c.addEventListener("mouseenter", () => { if (!s.video || wrap.querySelector("video")) return; const v = el("video", { muted: true, loop: true, playsinline: true, src: s.video }); v.muted = true; wrap.append(v); v.play().catch(() => {}); });
         c.addEventListener("mouseleave", () => { const v = wrap.querySelector("video"); if (v) { v.pause(); v.remove(); } });
       }
       box.append(c);

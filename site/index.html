@@ -346,6 +346,8 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
       </table>
       <p class="small"><span data-i18n="abp.swh">The source code is also preserved by Software Heritage:</span> <a href="https://archive.softwareheritage.org/swh:1:rel:a301ec2e68ed6b21d5798a1827b7e79cd6a3eba1" target="_blank" rel="noopener"><code>swh:1:rel:a301ec2e68ed6b21d5798a1827b7e79cd6a3eba1</code></a></p>
       <p class="small"><a href="https://github.com/codesofdevashish/GlobalTCViewv5" target="_blank" rel="noopener" data-i18n="abp.src">Source code on GitHub</a> · <a href="feed.xml" data-i18n="abp.rss">RSS feed of active storms</a></p>
+      <p class="small muted" id="site-stats"></p>
+      <p class="small muted" id="generated"></p>
     </div></section>
   <section class="ab-block ab-two" aria-labelledby="ab-who">
     <div class="ab-author"><h2 id="ab-who" data-i18n="abp.who">Who made it</h2>
@@ -384,7 +386,7 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
     </div>
       <label class="tgl" id="stack-row"><input type="checkbox" id="ly-stack"> <span data-i18n="v.stack">All heights at once (3D vortex)</span></label>
       <label class="tgl" id="vert-row"><input type="checkbox" id="ly-vert"> <span data-i18n="v.vert">Add vertical motion (resultant 3D wind)</span></label>
-      <details class="d3-row" id="d3-row" hidden><summary data-i18n="d3.more">More 3D views</summary>
+      <details class="d3-row" id="d3-row" open hidden><summary data-i18n="d3.more">3D views</summary>
         <button type="button" class="d3-open" id="cu-open"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 20 6-11 4 6 3-4 5 9z"/><path d="M15 6h.01"/></svg><span data-i18n="cu.open">Close-up map: terrain, streets, buildings</span></button>
         <button type="button" class="d3-open" id="d3-open"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 7.5v9L12 21l9-4.5v-9z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/></svg><span data-i18n="d3.open">3D clouds and sky here</span></button>
         <label class="tgl d3-deep"><input type="checkbox" id="ly-terrain" checked> <span data-i18n="tr.globe">Terrain when zoomed in</span></label>
@@ -496,7 +498,6 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
       <span class="menu-g" data-i18n="an.how">How it works</span>
       <button type="button" data-open="guide" data-i18n="an.guide">Reading the 3D view</button>
       <button type="button" data-open="method" data-i18n="an.method">Impact method</button>
-      <button type="button" data-open="about" data-i18n="an.about">About</button>
     </nav>
   </div>
 <div class="app" id="app">
@@ -552,8 +553,8 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
       <svg id="map" role="img" aria-label="Regional map of the storm track"></svg>
       <div class="pane-tools"><button type="button" id="m-in" class="tb" aria-label="Zoom in">+</button><button type="button" id="m-out" class="tb" aria-label="Zoom out">−</button></div>
       <div class="map-toggles" role="group" aria-label="Map layers">
-        <label><input type="checkbox" id="mt-fc" checked> Forecast (GEFS)</label>
-        <label><input type="checkbox" id="mt-past"> Past storms nearby</label>
+        <label><input type="checkbox" id="mt-fc" checked> <span id="mt-fc-l">Forecast (GEFS)</span></label>
+        <label><input type="checkbox" id="mt-past" checked> <span id="mt-past-l">Past storms nearby</span></label>
       </div>
     </div>
     <div class="pane cmp" id="pane-compare" hidden>
@@ -963,9 +964,7 @@ var d=document.documentElement;d.dataset.sky=t;d.dataset.theme=(t==="dusk"||t===
       <div><h3>What this site demonstrates</h3><ul id="about-skills"></ul></div>
       <div><h3>Memberships</h3><ul id="about-members"></ul></div>
     </div>
-    <p class="small muted" id="site-stats"></p>
     <p class="small muted">Data: NCEP GFS 0.25° analyses and NCEP TCVitals (operational positions and intensities from NHC, CPHC, JTWC and other centres). Forecast tracks: NCEP GEFS and GFS cyclone tracker. History: IBTrACS v04r01 (NOAA NCEI). Climate indices: NOAA CPC, NOAA PSL, Australian Bureau of Meteorology. Population: GHSL GHS-POP 2025 (EU JRC). Economic and vulnerability indicators: World Bank. Earth imagery: NASA Blue Marble and Black Marble. Weather maps also use ECMWF IFS open data, NOAA RTOFS and NOAA daily OLR. Contrails: CoCiP via pycontrails. Coastlines: Natural Earth. Rendering: three.js and d3. Research visualisation, not an official forecast.</p>
-    <p class="small muted" id="generated"></p>
     <p class="small"><a href="feed.xml">RSS feed of active storms</a>: follow daily updates in any feed reader, no account needed.</p>
   </div>
 </dialog>

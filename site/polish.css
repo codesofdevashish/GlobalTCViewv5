@@ -268,3 +268,12 @@ body.cu-on .mapview .topics, body.cu-on .mapview .lyinfo { display: none; }
 @media (min-width: 1180px) { .learn .essay > .l-toc .toc-ch { padding: var(--sp-3) var(--sp-3) 2px; } .learn .essay > .l-toc .toc-ch:first-child { padding-top: 0; } }
 @media (max-width: 1179px) { .l-toc .toc-ch { display: none; } }
 @media (max-width: 640px) { .essay .l-chap { flex-wrap: wrap; } .essay .l-chap-map { margin-left: 38px; width: 100%; } }
+
+/* Storm analysis: the intensity key only where storms are drawn by colour (World, Track and forecast);
+   the 3D and impact views have their own keys and buttons in that corner */
+.analysis .stage:has(#pane-flow:not([hidden])) > .legend, .analysis .stage:has(#pane-impact:not([hidden])) > .legend,
+.analysis .stage:has(#pane-compare:not([hidden])) > .legend { display: none; }
+.fc-last { padding: .55rem .7rem; border-left: 3px solid var(--accent, #4aa3ff); background: color-mix(in srgb, var(--accent, #4aa3ff) 10%, transparent); border-radius: 6px; }
+.map-toggles label:has(input:disabled) { opacity: .55; }
+.imgwrap .noposter { display: grid; place-items: center; width: 100%; height: 100%; min-height: 90px; font-weight: 600; font-size: .85rem; color: #dfe9ff;
+  aspect-ratio: 16 / 9; min-height: 0; background: radial-gradient(circle at 50% 55%, #3d6fb6 0 12%, #1d3a66 35%, #0c1a33 75%); }
